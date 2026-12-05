@@ -41,7 +41,7 @@ export const zakahView = {
     view.innerHTML = `
       <div class="kpi big"><small>Zakah for ${year} AH</small>
         <b>${cur ? esc(fmtAED(due)) : "Not calculated yet"}</b>
-        <small>${cur ? `calculated ${esc(dayLabel(cur.date))} on ${esc(fmtAED(cur.total))}` : "Press Calculate when you're ready, e.g. in Ramadan."}</small></div>
+        <small>${cur ? (cur.source === "excel" ? "from your old Excel" : `calculated ${esc(dayLabel(cur.date))} on ${esc(fmtAED(cur.total))}`) : "Press Calculate when you're ready, e.g. in Ramadan."}</small></div>
       <div class="kpis">
         <div class="kpi"><small>Paid in ${year} AH</small><b class="in">${esc(fmtAED(paidNow))}</b></div>
         <div class="kpi"><small>${paidNow > due && cur ? "Paid more than due" : "Still to pay"}</small><b class="${cur && due - paidNow > 0.5 ? "out" : ""}">${cur ? esc(fmtAED(Math.abs(due - paidNow))) : "—"}</b></div>
@@ -112,7 +112,8 @@ function openYear(y) {
   const paid = pays.reduce((s, t) => s + (+t.aed || 0), 0);
   openSheet(`
     <h2>Zakah ${y} AH</h2>
-    ${r ? `<div class="kv"><span>Calculated</span><b>${esc(dayLabel(r.date))}</b><span>Total counted</span><b>${esc(fmtAED(r.total))}</b>
+    ${r && r.source === "excel" ? `<div class="kv"><span>From</span><b>your old Excel (Zakah History)</b><span class="kvt">Zakah due</span><b>${esc(fmtAED(+r.due))}</b></div>`
+      : r ? `<div class="kv"><span>Calculated</span><b>${esc(dayLabel(r.date))}</b><span>Total counted</span><b>${esc(fmtAED(r.total))}</b>
       ${r.nisab ? `<span>Nisab</span><b>${esc(fmtAED(r.nisab))}</b>` : ""}<span class="kvt">Zakah due</span><b>${esc(fmtAED(+r.due))}</b></div>
       <details style="margin-top:10px"><summary class="muted">What was counted</summary><div class="kv" style="margin-top:8px">${(r.items || []).map(i => `<span>${esc(i.name)}</span><b>${esc(fmtAED(i.aed))}</b>`).join("")}</div></details>`
       : `<p class="muted">Not calculated for this year.</p>`}

@@ -77,6 +77,7 @@ export function balances(upTo = "") { // upTo: only entries on or before this da
     const amt = +t.amount || 0;
     if (t.type === "expense") bal[t.accountId] = (bal[t.accountId] || 0) - amt;
     else if (t.type === "income") bal[t.accountId] = (bal[t.accountId] || 0) + amt;
+    else if (t.type === "adjust") bal[t.accountId] = (bal[t.accountId] || 0) + amt; // signed
     else if (t.type === "transfer") {
       bal[t.accountId] = (bal[t.accountId] || 0) - amt;
       bal[t.toAccountId] = (bal[t.toAccountId] || 0) + (t.toAmount != null ? +t.toAmount : amt);
@@ -152,6 +153,16 @@ export function put(r) {
   const out = { ...r, id: r.id || uid(), updatedAt: Math.max(Date.now(), (S.data.records[r.id]?.updatedAt || 0) + 1), dev: S.deviceId };
   if (!out.createdAt && out.kind !== "settings") out.createdAt = Date.now();
   S.data.records[out.id] = out; changed(); return out;
+}
+// Many records at once (e.g. an import): one refresh at the end instead of one per record.
+export function putMany(list) {
+  const now = Date.now(), out = [];
+  for (const r of list) {
+    const o = { ...r, id: r.id || uid(), updatedAt: Math.max(now, (S.data.records[r.id]?.updatedAt || 0) + 1), dev: S.deviceId };
+    if (!o.createdAt && o.kind !== "settings") o.createdAt = now;
+    S.data.records[o.id] = o; out.push(o);
+  }
+  changed(); return out;
 }
 export function remove(id) {
   const old = S.data.records[id]; if (!old) return;

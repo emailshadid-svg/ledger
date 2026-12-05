@@ -10,7 +10,9 @@ function rowHTML(t) {
   const acc = rec(t.accountId), to = rec(t.toAccountId);
   const ccy = acc?.currency || "AED";
   let title, sub, cls, sign;
-  if (t.type === "transfer") {
+  if (t.type === "adjust") {
+    title = "Balance adjustment"; sub = [acc?.name, t.payee && t.payee !== "Balance adjustment" ? t.payee : ""].filter(Boolean).join(" · "); cls = "tr"; sign = +t.amount >= 0 ? "+" : "−";
+  } else if (t.type === "transfer") {
     title = t.payee || "Transfer"; sub = (acc?.name || "?") + " → " + (to?.name || "?"); cls = "tr"; sign = "";
   } else {
     title = t.payee || categoryName(t.categoryId) || TYPE_LABEL[t.type];
@@ -34,7 +36,7 @@ export function txnListHTML(list, limit = 300) {
 }
 export function wireTxnList(root, list, limit = 300) {
   root.onclick = e => {
-    const b = e.target.closest(".txrow"); if (b) return openTxnForm(rec(b.dataset.id));
+    const b = e.target.closest(".txrow"); if (b) { const t = rec(b.dataset.id); return t?.type === "adjust" ? openAdjustForm(t) : openTxnForm(t); }
     if (e.target.closest("[data-more]")) { root.innerHTML = txnListHTML(list, limit + 300); wireTxnList(root, list, limit + 300); }
   };
 }
@@ -51,7 +53,7 @@ export const txnsView = {
         <input type="search" id="fq" placeholder="Search payee, note, category…" value="${esc(filters.q)}">
         <select id="fm"><option value="">All months</option>${months.map(m => `<option value="${m}" ${filters.month === m ? "selected" : ""}>${monthLabel(m)}</option>`).join("")}</select>
         <select id="fa"><option value="">All accounts</option>${accounts().map(a => `<option value="${esc(a.id)}" ${filters.account === a.id ? "selected" : ""}>${esc(a.name)}</option>`).join("")}</select>
-        <select id="ft"><option value="">All types</option>${Object.entries(TYPE_LABEL).map(([k, l]) => `<option value="${k}" ${filters.type === k ? "selected" : ""}>${l}</option>`).join("")}</select>
+        <select id="ft"><option value="">All types</option>${Object.entries({ ...TYPE_LABEL, adjust: "Balance adjustment" }).map(([k, l]) => `<option value="${k}" ${filters.type === k ? "selected" : ""}>${l}</option>`).join("")}</select>
       </div>
       <div class="totals" id="tt"></div>
       <div class="card list" id="tl"></div>`;
@@ -167,4 +169,38 @@ export function openTxnForm(t, preset = {}) {
   if (editing) $("#fdel").onclick = async () => {
     if (await confirmSheet("Delete this entry?", "It will be removed on all your devices.")) { remove(t.id); toast("Deleted"); }
   };
+}
+
+// Balance adjustment: corrects an account's balance without counting as spending or income
+// (e.g. year-end corrections from the old Excel, or matching the bank's balance).
+export function openAdjustForm(t, preset = {}) {
+  const editing = !!t;
+  t = t || { date: today(), accountId: preset.accountId || accounts().find(a => !a.archived)?.id, amount: "" };
+  const bal = balances();
+  openSheet(`
+    <h2>${editing ? "Balance adjustment" : "Adjust balance"}</h2>
+    <p class="muted small">Changes the account's balance without counting as spending or income.</p>
+    <form id="adf" autocomplete="off">
+      <label>Account<select id="ada">${accountOptions(t.accountId)}</select></label>
+      ${editing ? "" : `<label>Balance should be<input id="adt" type="number" inputmode="decimal" step="0.01" placeholder="the bank's balance today"></label>`}
+      <div class="grid2">
+        <label>Adjustment (+ or −)<input id="adm" type="number" inputmode="decimal" step="0.01" required value="${t.amount}"></label>
+        <label>Date<input id="add" type="date" required value="${esc(t.date)}"></label>
+      </div>
+      <label>Note<input id="adn" value="${esc(t.note || "")}" placeholder="optional"></label>
+      <div class="row-btns"><button class="btn" type="submit">Save</button>
+        ${editing ? `<button class="btn danger-ghost" type="button" id="addel">Delete</button>` : ""}
+        <button class="btn sec" type="button" id="adx">Cancel</button></div>
+    </form>`);
+  if (!editing) $("#adt").oninput = e => { if (e.target.value !== "") $("#adm").value = round2(+e.target.value - (bal[$("#ada").value] || 0)); };
+  $("#adx").onclick = closeSheet;
+  $("#adf").onsubmit = e => {
+    e.preventDefault();
+    const amount = round2($("#adm").value); if (!amount) return toast("Enter the adjustment");
+    const a = rec($("#ada").value);
+    put({ ...(editing ? t : {}), kind: "txn", type: "adjust", date: $("#add").value, amount, accountId: a.id, toAccountId: null, toAmount: null,
+      categoryId: null, payee: t.payee || "Balance adjustment", note: $("#adn").value.trim(), aed: round2(amount * rate(a.currency)) });
+    closeSheet(); toast("Saved");
+  };
+  if (editing) $("#addel").onclick = async () => { if (await confirmSheet("Delete this adjustment?", "The account's balance changes back.")) { remove(t.id); toast("Deleted"); } };
 }

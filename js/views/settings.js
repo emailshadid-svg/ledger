@@ -34,6 +34,8 @@ export const settingsView = {
       <div class="card"><h3>This device</h3>
         <p class="muted small">Removes the locked copy from this device only. Your data stays safe in OneDrive; sign in again to get it back.</p>
         <button class="btn danger-ghost" id="forget">Remove data from this device</button></div>
+      <div class="card"><h3>Move in old data</h3><p class="muted small">One-time import of your old Excel workbook, read on this device only.</p>
+        <a class="btn sec" href="#/xlimport">Import from my old Excel</a></div>
       <div class="card"><h3>Start fresh</h3>
         <p class="muted small">Deletes all accounts, entries, stocks, budgets, recurring payments, Zakah records and net worth snapshots, on all your devices. Keeps your password, recovery key, categories, exchange rates and nisab.</p>
         <button class="btn danger-ghost" id="fresh">Delete all my data and start fresh</button></div>

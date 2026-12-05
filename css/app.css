@@ -168,3 +168,9 @@ details.archived{margin-top:16px}details.archived summary{cursor:pointer;color:v
 .ichk input{width:20px;height:20px;min-height:0;margin-top:2px}
 .imain{flex:1;min-width:0}.imain .barlab span{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .imain select{margin-top:6px;min-height:36px;padding:6px 10px;font-size:13.5px}
+/* Excel import summary */
+.hscroll{overflow-x:auto;-webkit-overflow-scrolling:touch}
+table.chk{border-collapse:collapse;font-size:13px;width:100%}
+table.chk th,table.chk td{padding:6px 8px;border-bottom:1px solid var(--line);text-align:right;white-space:nowrap}
+table.chk th:first-child,table.chk td:first-child{text-align:left;position:sticky;left:0;background:var(--card)}
+.irow select{max-width:46%;margin-left:auto;align-self:center}

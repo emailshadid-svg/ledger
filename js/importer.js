@@ -51,7 +51,8 @@ async function unzip(buf) {
 const xml = s => new DOMParser().parseFromString(s, "application/xml");
 const colIndex = ref => { let n = 0; for (const ch of ref.replace(/\d+/g, "")) n = n * 26 + ch.charCodeAt(0) - 64; return n - 1; };
 
-export async function parseXLSX(buf) {
+// Shared strings, date styles and the sheet list of a workbook.
+async function openWorkbook(buf) {
   const z = await unzip(buf);
   const shared = [];
   const ss = await z.read("xl/sharedStrings.xml");
@@ -68,35 +69,59 @@ export async function parseXLSX(buf) {
       if ((id >= 14 && id <= 22) || (id >= 45 && id <= 47) || (custom[id] && /[dy]/i.test(custom[id].replace(/\[[^\]]*\]|"[^"]*"/g, "")))) dateStyles.add(i);
     });
   }
-  // First worksheet in the workbook's order.
-  let sheetPath = "xl/worksheets/sheet1.xml";
+  // Sheets in the workbook's order, with their file paths.
+  const sheets = [];
   const wb = await z.read("xl/workbook.xml"), rels = await z.read("xl/_rels/workbook.xml.rels");
   if (wb && rels) {
-    const s = xml(wb).getElementsByTagName("sheet")[0];
-    const rid = s && (s.getAttribute("r:id") || s.getAttributeNS("http://schemas.openxmlformats.org/officeDocument/2006/relationships", "id"));
-    const rel = [...xml(rels).getElementsByTagName("Relationship")].find(r => r.getAttribute("Id") === rid);
-    if (rel) { const t = rel.getAttribute("Target"); sheetPath = t.startsWith("/") ? t.slice(1) : "xl/" + t.replace(/^\.\//, ""); }
-  }
-  const sheet = await z.read(sheetPath);
-  if (!sheet) throw new Error("Couldn't find a worksheet in this file.");
-  const rows = [];
-  for (const r of xml(sheet).getElementsByTagName("row")) {
-    const row = [];
-    for (const c of r.getElementsByTagName("c")) {
-      const i = colIndex(c.getAttribute("r") || "A1"), t = c.getAttribute("t"), s = +c.getAttribute("s");
-      const vEl = c.getElementsByTagName("v")[0];
-      let val = vEl ? vEl.textContent : "";
-      if (t === "s") val = shared[+val] ?? "";
-      else if (t === "inlineStr") val = [...c.getElementsByTagName("t")].map(x => x.textContent).join("");
-      else if (t !== "str" && t !== "b" && val !== "" && dateStyles.has(s)) val = serialToISO(+val);
-      row[i] = String(val).trim();
+    const rl = [...xml(rels).getElementsByTagName("Relationship")];
+    for (const s of xml(wb).getElementsByTagName("sheet")) {
+      const rid = s.getAttribute("r:id") || s.getAttributeNS("http://schemas.openxmlformats.org/officeDocument/2006/relationships", "id");
+      const rel = rl.find(r => r.getAttribute("Id") === rid);
+      if (rel) { const t = rel.getAttribute("Target"); sheets.push({ name: s.getAttribute("name"), path: t.startsWith("/") ? t.slice(1) : "xl/" + t.replace(/^\.\//, "") }); }
     }
-    for (let k = 0; k < row.length; k++) row[k] ??= "";
-    if (row.some(x => x !== "")) rows.push(row);
   }
-  return rows;
+  if (!sheets.length) sheets.push({ name: "Sheet1", path: "xl/worksheets/sheet1.xml" });
+  // Rows of one sheet; each row array keeps column positions and carries its Excel row number as .r
+  const rows = async path => {
+    const sheet = await z.read(path);
+    if (!sheet) throw new Error("Couldn't find a worksheet in this file.");
+    const out = [];
+    for (const r of xml(sheet).getElementsByTagName("row")) {
+      const row = [];
+      for (const c of r.getElementsByTagName("c")) {
+        const i = colIndex(c.getAttribute("r") || "A1"), t = c.getAttribute("t"), s = +c.getAttribute("s");
+        const vEl = c.getElementsByTagName("v")[0];
+        let val = vEl ? vEl.textContent : "";
+        if (t === "s") val = shared[+val] ?? "";
+        else if (t === "inlineStr") val = [...c.getElementsByTagName("t")].map(x => x.textContent).join("");
+        else if (t !== "str" && t !== "b" && t !== "e" && val !== "" && dateStyles.has(s)) val = serialToISO(+val);
+        row[i] = String(val).trim();
+      }
+      for (let k = 0; k < row.length; k++) row[k] ??= "";
+      row.r = +r.getAttribute("r") || out.length + 1;
+      if (row.some(x => x !== "")) out.push(row);
+    }
+    return out;
+  };
+  return { sheets, rows };
 }
-const serialToISO = n => { const d = new Date(Math.round((n - 25569) * 864e5)); return d.toISOString().slice(0, 10); };
+
+// First sheet only (bank statements).
+export async function parseXLSX(buf) {
+  const w = await openWorkbook(buf);
+  return w.rows(w.sheets[0].path);
+}
+
+// Named sheets of a workbook: { "Sheet name": rows }. Names are matched trimmed and case-insensitively.
+export async function parseWorkbook(buf, wanted) {
+  const w = await openWorkbook(buf), out = {}, key = s => String(s).trim().toLowerCase();
+  for (const name of wanted) {
+    const s = w.sheets.find(x => key(x.name) === key(name));
+    out[name] = s ? await w.rows(s.path) : null;
+  }
+  return out;
+}
+export const serialToISO = n => { const d = new Date(Math.round((n - 25569) * 864e5)); return d.toISOString().slice(0, 10); };
 
 export async function readStatement(file) {
   const name = file.name.toLowerCase();

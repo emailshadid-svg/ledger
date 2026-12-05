@@ -1,0 +1,311 @@
+// Import from the old Excel workbook, on this device only. It reads the workbook together with a small
+// settings file the user keeps on their own computer (account names and rules; never part of this code).
+// Nothing is saved until the user has checked the summary and pressed Import.
+import { $, esc, uid, round2, toast, fmtNum, today, isoDate } from "../util.js";
+import { all, rec, accounts, categories, rate, putMany } from "../data.js";
+import { parseWorkbook, serialToISO, parseDate, parseAmount } from "../importer.js";
+import { hijriYear } from "./zakah.js";
+
+const st = { step: "pick", plan: null, err: "" };
+const key = s => String(s ?? "").trim().toLowerCase();
+const num = v => { const s = String(v ?? "").trim(); if (!s) return null; const n = Number(s); return isFinite(n) ? n : parseAmount(s); };
+const toISO = v => {
+  v = String(v ?? "").trim(); if (!v) return null;
+  if (/^\d{4}-\d{2}-\d{2}$/.test(v)) return v;
+  if (/^\d+(\.\d+)?$/.test(v)) return +v > 1000 && +v < 80000 ? serialToISO(+v) : null;
+  return parseDate(v);
+};
+const hMonth = new Intl.DateTimeFormat("en-u-ca-islamic-umalqura", { month: "numeric" });
+// First day of Ramadan in a Gregorian year.
+function ramadanStart(y) {
+  for (let d = new Date(y, 0, 1, 12); d.getFullYear() === y; d.setDate(d.getDate() + 1)) if (parseInt(hMonth.format(d), 10) === 9) return isoDate(d);
+  return null;
+}
+// How an entry changes each account's balance (same rules as data.balances).
+function effect(t, bal) {
+  const a = +t.amount || 0;
+  if (t.type === "expense") bal[t.accountId] = (bal[t.accountId] || 0) - a;
+  else if (t.type === "income" || t.type === "adjust") bal[t.accountId] = (bal[t.accountId] || 0) + a;
+  else if (t.type === "transfer") {
+    bal[t.accountId] = (bal[t.accountId] || 0) - a;
+    bal[t.toAccountId] = (bal[t.toAccountId] || 0) + (t.toAmount != null ? +t.toAmount : a);
+  }
+}
+
+export const xlimportView = {
+  title: "Import from old Excel",
+  render(view) {
+    if (st.step === "review" && st.plan) return review(view, this);
+    view.innerHTML = `<a class="back" href="#/settings">‹ Settings</a>
+      <div class="card"><h3>Import from my old Excel</h3>
+        <p class="muted small">Choose your Excel workbook (.xlsx) and your import settings file (ledger-import-map.json). Both are read on this device only and nothing is uploaded. Nothing is saved until you've checked the summary and pressed Import.</p>
+        <label>Excel workbook<input type="file" id="xf" accept=".xlsx"></label>
+        <label>Import settings file<input type="file" id="mf" accept=".json,application/json"></label>
+        ${st.err ? `<div class="note">${esc(st.err)}</div>` : ""}
+        <div class="row-btns"><button class="btn" id="go">Read the files</button></div>
+      </div>`;
+    $("#go").onclick = async () => {
+      const xf = $("#xf").files[0], mf = $("#mf").files[0];
+      if (!xf || !mf) return toast("Choose both files");
+      $("#go").disabled = true; $("#go").textContent = "Reading…";
+      try {
+        let map;
+        try { map = JSON.parse(await mf.text()); } catch { throw new Error("The settings file can't be read. Check you picked ledger-import-map.json."); }
+        if (map.format !== "ledger-excel-map") throw new Error("That isn't a Ledger import settings file.");
+        const sh = map.sheets || {};
+        let wb;
+        try { wb = await parseWorkbook(await xf.arrayBuffer(), [sh.transactions, sh.yearEnds, sh.zakahHistory]); }
+        catch (e) { throw new Error("The workbook can't be read. If it's open in Excel, close it and try again. (" + (e.message || e) + ")"); }
+        if (!wb[sh.transactions]) throw new Error(`There's no sheet called "${sh.transactions}" in this workbook.`);
+        st.plan = buildPlan(map, wb); st.step = "review"; st.err = "";
+      } catch (e) { st.err = e.message || String(e); }
+      this.render(view);
+    };
+  }
+};
+
+// ---------- work out everything that would be added, without saving ----------
+function buildPlan(map, wb) {
+  const sh = map.sheets, start = map.startDate || "2020-01-01", openY = +(map.openingYear || 2019), curYear = +today().slice(0, 4);
+
+  // Year-end balances per Excel account name: { key: { name, vals: { year: value } } }
+  const ye = {}, yeRows = wb[sh.yearEnds] || [];
+  if (yeRows.length) {
+    const cols = {};
+    yeRows[0].forEach((h, i) => { if (/^\d{4}$/.test(String(h).trim())) cols[i] = +String(h).trim(); });
+    for (const r of yeRows.slice(1)) {
+      const k = key(r[0]); if (!k) continue;
+      const vals = {};
+      for (const i in cols) { const v = num(r[i]); if (v != null) vals[cols[i]] = round2(v); }
+      ye[k] = { name: String(r[0]).trim(), vals };
+    }
+  }
+
+  // Accounts: reuse one with the same name, otherwise create it with the opening balance from the year before the start.
+  const existing = accounts(), created = [];
+  const mkAcc = (def, opening) => {
+    const ex = existing.find(a => key(a.name) === key(def.name));
+    if (ex) return ex;
+    const a = { id: uid(), kind: "account", name: def.name, type: def.type, currency: def.currency, opening: round2(opening || 0),
+      zakah: !!def.zakah, archived: !!def.archived, note: "" };
+    created.push(a); existing.push(a); return a;
+  };
+  const accBy = {}; // Excel name key → account
+  const checks = []; // accounts compared with the year-end sheet
+  for (const [xn, def] of Object.entries(map.accounts || {})) {
+    const a = mkAcc(def, ye[key(xn)]?.vals[openY]);
+    accBy[key(xn)] = a;
+    if (ye[key(xn)]) checks.push({ acc: a, keys: [key(xn)] });
+  }
+  const hold = map.holding;
+  if (hold) {
+    const names = (hold.names || []).map(key);
+    const a = mkAcc(hold.account, names.reduce((s, k) => s + (ye[k]?.vals[openY] || 0), 0));
+    names.forEach(k => accBy[k] = a);
+    if (names.some(k => ye[k])) checks.push({ acc: a, keys: names.filter(k => ye[k]) });
+  }
+  for (const def of map.newAccounts || []) mkAcc(def, 0);
+  const skip = new Set((map.skipAccounts || []).map(key)), zk = key(map.zakahAccount || "Zakah");
+  const yeIgnored = Object.keys(ye).filter(k => !accBy[k] && !skip.has(k) && k !== zk).map(k => ye[k].name);
+
+  // Categories
+  const cats = categories().slice(), createdCats = [];
+  const findCat = (name, type) => { const k = key(name), l = cats.filter(c => c.type === type && key(c.name) === k); return l.find(c => c.parentId) || l[0] || null; };
+  for (const c of map.newCategories || []) {
+    if (findCat(c.name, c.type)) continue;
+    const parent = c.parent ? cats.find(x => x.type === c.type && !x.parentId && key(x.name) === key(c.parent)) : null;
+    const n = { id: uid(), kind: "category", type: c.type, name: c.name, parentId: parent ? parent.id : null, order: 99 };
+    createdCats.push(n); cats.push(n);
+  }
+  const catMap = Object.fromEntries(Object.entries(map.categoryMap || {}).map(([k, v]) => [key(k), v]));
+  const catFor = (name, type) => findCat(name, type) || (catMap[key(name)] ? findCat(catMap[key(name)], type) : null);
+  const zakahCat = findCat(map.zakahCategory || "Zakah", "expense");
+
+  // Transaction rows
+  const rows = wb[sh.transactions], head = (rows[0] || []).map(key);
+  const col = (n, d) => { const i = head.indexOf(n); return i >= 0 ? i : d; };
+  const C = { date: col("date", 0), sub: col("expenses/income", 3), payee: col("beneficiary", 4), value: col("value", 5), type: col("type", 6),
+    from: col("from account", 7), to: col("to account", 8), loan: col("loan beneficiary", 9), comment: col("comment", 11) };
+  const done = new Set(all("txn").map(t => t.imp).filter(Boolean));
+  const items = [], review = [], unknownAcc = {}, unknownCat = {}, unknownType = {};
+  const n = { rows: 0, early: 0, empty: 0, emptyAmt: 0, skipped: 0, same: 0, negative: 0, cross: 0 };
+  const acct = name => { const k = key(name); if (!k) return null; if (skip.has(k)) return "skip"; if (k === zk) return "zakah"; return accBy[k] || "unknown"; };
+  const isAcc = a => a && typeof a === "object";
+  const bump = (o, k) => { k = String(k ?? "").trim() || "(blank)"; o[k] = (o[k] || 0) + 1; };
+
+  for (const r of rows.slice(1)) {
+    n.rows++;
+    const date = toISO(r[C.date]), value = round2(num(r[C.value]) || 0);
+    if (!date) { n.empty++; if (value) n.emptyAmt++; continue; }
+    if (date < start) { n.early++; continue; }
+    if (!value) { n.empty++; continue; }
+    const type = key(r[C.type]), sub = String(r[C.sub] || "").trim(), payee = String(r[C.payee] || "").trim();
+    const note = [r[C.comment], r[C.loan] ? "For: " + String(r[C.loan]).trim() : ""].filter(Boolean).join(" · ");
+    const imp = "xl|" + r.r, base = { kind: "txn", date, payee, note, imp, toAccountId: null, toAmount: null, categoryId: null };
+    const from = acct(r[C.from]), to = acct(r[C.to]);
+    const add = t => { t.dup = done.has(t.imp); items.push(t); };
+
+    if (from === "skip" || to === "skip") { n.skipped++; continue; }
+    if (map.adjustCategory && key(sub) === key(map.adjustCategory)) {
+      if (from === "unknown") bump(unknownAcc, r[C.from]);
+      if (to === "unknown") bump(unknownAcc, r[C.to]);
+      if (!isAcc(from) && !isAcc(to)) continue;
+      if (isAcc(from)) add({ ...base, type: "adjust", payee: "Balance adjustment", amount: -value, accountId: from.id, imp: imp + "|a", aed: round2(-value * rate(from.currency)) });
+      if (isAcc(to)) add({ ...base, type: "adjust", payee: "Balance adjustment", amount: value, accountId: to.id, imp: imp + "|b", aed: round2(value * rate(to.currency)) });
+      continue;
+    }
+    if (type === "zakah" || from === "zakah" || to === "zakah") {
+      const kind = type === "zakah" ? "type" : to === "zakah" ? "to" : "from";
+      const a = kind === "from" ? (isAcc(to) ? to : null) : (isAcc(from) ? from : isAcc(to) ? to : null);
+      review.push({ ...base, value, acc: a, how: kind, choice: !a ? "skip" : kind === "from" ? "skip" : "pay", dup: done.has(imp), sub });
+      continue;
+    }
+    if (type === "expense" || type === "income") {
+      const a = type === "expense" ? (r[C.from] ? from : to) : (r[C.to] ? to : from);
+      if (!isAcc(a)) { bump(unknownAcc, type === "expense" ? (r[C.from] || r[C.to]) : (r[C.to] || r[C.from])); continue; }
+      const cat = catFor(sub, type);
+      if (!cat) bump(unknownCat, `${sub || "(blank)"} (${type})`);
+      if (value < 0) n.negative++;
+      add({ ...base, type, amount: value, accountId: a.id, categoryId: cat ? cat.id : null, aed: round2(value * rate(a.currency)) });
+      continue;
+    }
+    if (type === "transfer") {
+      if (!isAcc(from) || !isAcc(to)) { if (!isAcc(from)) bump(unknownAcc, r[C.from]); if (!isAcc(to)) bump(unknownAcc, r[C.to]); continue; }
+      if (from.id === to.id) { n.same++; continue; }
+      const [f, t] = value < 0 ? [to, from] : [from, to], amt = Math.abs(value);
+      if (f.currency !== t.currency) n.cross++;
+      add({ ...base, type: "transfer", amount: amt, accountId: f.id, toAccountId: t.id, toAmount: f.currency !== t.currency ? amt : null, aed: round2(amt * rate(f.currency)) });
+      continue;
+    }
+    bump(unknownType, r[C.type]);
+  }
+
+  // Zakah History sheet → each year's Zakah due, in the Hijri year of that year's Ramadan.
+  const zh = []; let zKept = 0;
+  for (const r of (wb[sh.zakahHistory] || []).slice(1)) {
+    const y = parseInt(r[0], 10), due = num(r[1]);
+    if (!(y > 1900) || due == null) continue;
+    const date = ramadanStart(y); if (!date) continue;
+    const hijri = hijriYear(date), ex = all("zakah").find(z => z.hijri === hijri);
+    if (ex && ex.source !== "excel") { zKept++; continue; }
+    zh.push({ ...(ex || {}), id: ex?.id || "zakah-xl-" + hijri, kind: "zakah", hijri, date, due: round2(due), total: null, nisab: null, items: [], source: "excel", year: y });
+  }
+
+  // Year-end net worth from the year-end sheet (values at today's exchange rates).
+  const snaps = [], years = new Set();
+  for (const k in ye) if (accBy[k]) for (const y in ye[k].vals) if (+y < curYear) years.add(+y);
+  for (const y of [...years].sort()) {
+    const list = [];
+    for (const [k, row] of Object.entries(ye)) {
+      const v = row.vals[y], a = accBy[k]; if (v == null || !a) continue;
+      const it = list.find(i => i.id === a.id);
+      if (it) it.value = round2(it.value + v); else list.push({ id: a.id, name: a.name, type: a.type, currency: a.currency, value: v });
+    }
+    list.forEach(i => i.aed = round2(i.value * rate(i.currency)));
+    const shown = list.filter(i => Math.abs(i.aed) >= 0.01); if (!shown.length) continue;
+    const ex = rec("snap-" + y + "-12"); if (ex && !ex.estimated && ex.source !== "excel") continue;
+    snaps.push({ id: "snap-" + y + "-12", kind: "snapshot", month: y + "-12", date: y + "-12-31", total: round2(shown.reduce((s, i) => s + i.aed, 0)), items: shown, estimated: false, source: "excel", takenOn: today() });
+  }
+
+  const checkYears = []; for (let y = +start.slice(0, 4); y < curYear; y++) if (checks.some(c => c.keys.some(k => ye[k].vals[y] != null))) checkYears.push(y);
+  return { created, createdCats, items, review, n, unknownAcc, unknownCat, unknownType, ye, checks, checkYears, zh, zKept, snaps, yeIgnored, zakahCat, start };
+}
+
+// The entries a Zakah review row turns into, with the user's current choice.
+function reviewEntry(z, zakahCat) {
+  if (z.choice === "skip" || !z.acc) return null;
+  const amt = Math.abs(z.value), { acc, how, value, sub, dup, choice, ...base } = z;
+  return { ...base, type: z.choice === "pay" ? "expense" : "income", amount: amt, accountId: acc.id, payee: z.payee || "Zakah",
+    categoryId: z.choice === "pay" && zakahCat ? zakahCat.id : null, aed: round2(amt * rate(acc.currency)), dup };
+}
+
+// ---------- summary ----------
+function review(view, me) {
+  const p = st.plan, n = p.n;
+  const fresh = p.items.filter(i => !i.dup), dups = p.items.length - fresh.length + p.review.filter(z => z.dup).length;
+  const byYear = {};
+  for (const t of fresh) { const y = t.date.slice(0, 4); (byYear[y] ||= { expense: 0, income: 0, transfer: 0, adjust: 0 })[t.type]++; }
+  const list = o => Object.entries(o).sort((a, b) => b[1] - a[1]).map(([k, c]) => `<li>${esc(k)} <span class="muted">(${c})</span></li>`).join("");
+  const unk = Object.keys(p.unknownAcc).length, unkCat = Object.keys(p.unknownCat).length, unkType = Object.keys(p.unknownType).length;
+  const KIND = { type: 'Type "Zakah"', to: "Moved to Zakah", from: "Moved from Zakah" };
+
+  view.innerHTML = `<a class="back" href="#/settings">‹ Settings</a>
+    <div class="note">Nothing is saved yet. Check this summary, then press <b>Import</b> at the bottom.</div>
+    <div class="card"><h3>What will be added</h3>
+      <div class="kv">
+        <span>New accounts</span><b>${p.created.length}</b>
+        <span>New categories</span><b>${p.createdCats.length}</b>
+        <span>Entries from ${esc(p.start.slice(0, 4))} on</span><b>${fmtNum(fresh.length)}</b>
+        <span>Zakah entries (see the list below)</span><b>${p.review.filter(z => !z.dup && reviewEntry(z, p.zakahCat)).length}</b>
+        <span>Zakah due per year (Zakah History)</span><b>${p.zh.length}</b>
+        <span>Year-end net worth (Start-Close Year)</span><b>${p.snaps.length}</b>
+      </div>
+      ${p.created.length ? `<details><summary class="muted small">Accounts to create</summary><ul class="small">${p.created.map(a => `<li>${esc(a.name)} <span class="muted">(${esc(a.currency)}${a.archived ? ", archived" : ""}) opening ${esc(fmtNum(a.opening, 2))}</span></li>`).join("")}</ul></details>` : ""}
+      ${p.createdCats.length ? `<details><summary class="muted small">Categories to create</summary><ul class="small">${p.createdCats.map(c => `<li>${esc(c.name)}</li>`).join("")}</ul></details>` : ""}
+    </div>
+    <div class="card"><h3>Rows left out</h3>
+      <div class="kv">
+        <span>Rows read</span><b>${fmtNum(n.rows)}</b>
+        <span>Before ${esc(p.start.slice(0, 4))} (covered by the opening balances)</span><b>${fmtNum(n.early)}</b>
+        <span>Empty rows</span><b>${fmtNum(n.empty)}</b>
+        ${n.emptyAmt ? `<span class="warnc">Rows with an amount but no date</span><b class="warnc">${n.emptyAmt}</b>` : ""}
+        ${n.skipped ? `<span>Rows using skipped accounts</span><b>${n.skipped}</b>` : ""}
+        ${n.same ? `<span>Transfers to the same account</span><b>${n.same}</b>` : ""}
+        ${dups ? `<span>Already imported before</span><b>${fmtNum(dups)}</b>` : ""}
+      </div>
+      ${n.negative ? `<p class="small muted">${n.negative} expense/income rows have a negative amount (refunds); they're kept as they are.</p>` : ""}
+      ${n.cross ? `<p class="small muted">${n.cross} transfers are between different currencies; the same amount is used on both sides, as in Excel.</p>` : ""}
+    </div>
+    ${unk ? `<div class="card"><h3 class="warnc">Accounts not in your settings file</h3><p class="small">Rows using these names are left out. Add them to ledger-import-map.json and read the files again, or ignore them.</p><ul class="small">${list(p.unknownAcc)}</ul></div>` : ""}
+    ${unkCat ? `<div class="card"><h3>Categories not found</h3><p class="small muted">These rows are imported without a category; you can set it later.</p><ul class="small">${list(p.unknownCat)}</ul></div>` : ""}
+    ${unkType ? `<div class="card"><h3 class="warnc">Unknown types</h3><p class="small">Rows with these types are left out.</p><ul class="small">${list(p.unknownType)}</ul></div>` : ""}
+    ${p.yeIgnored.length ? `<p class="small muted">Not used from Start-Close Year: ${esc(p.yeIgnored.join(", "))}.</p>` : ""}
+    ${p.review.length ? `<div class="card"><h3>Zakah entries to check</h3>
+      <p class="small muted">Rows that involve Zakah but aren't ordinary expenses. Payments count toward that year's Zakah.</p>
+      <div class="list">${p.review.map((z, i) => `<div class="irow"><div><b>${esc(z.date)}</b> · ${esc(z.payee || z.sub || "")}<br><small class="muted">${KIND[z.how]}${z.acc ? " · " + esc(z.acc.name) : ""} · ${esc(fmtNum(z.value, 2))}${z.dup ? " · already imported" : ""}</small>
+        ${z.how === "from" ? `<br><small class="warnc">Money came back from Zakah. Choose what it was.</small>` : ""}</div>
+        <select data-z="${i}" ${z.acc && !z.dup ? "" : "disabled"}><option value="pay" ${z.choice === "pay" ? "selected" : ""}>Zakah payment</option><option value="back" ${z.choice === "back" ? "selected" : ""}>Money back (income)</option><option value="skip" ${z.choice === "skip" ? "selected" : ""}>Don't import</option></select></div>`).join("")}</div></div>` : ""}
+    <div class="card"><h3>Year-end check</h3><div id="chk"></div></div>
+    ${p.zh.length ? `<details class="card"><summary><b>Zakah due per year</b></summary><div class="kv" style="margin-top:8px">${p.zh.map(z => `<span>${z.year} (Ramadan ${z.hijri} AH)</span><b>${esc(fmtNum(z.due, 2))}</b>`).join("")}</div>${p.zKept ? `<p class="small muted">${p.zKept} year(s) already calculated in Ledger are kept.</p>` : ""}</details>` : ""}
+    ${Object.keys(byYear).length ? `<details class="card"><summary><b>Entries per year</b></summary><div class="hscroll"><table class="chk"><tr><th>Year</th><th>Expenses</th><th>Income</th><th>Transfers</th><th>Adjust.</th></tr>
+      ${Object.entries(byYear).sort().map(([y, c]) => `<tr><td>${y}</td><td>${c.expense}</td><td>${c.income}</td><td>${c.transfer}</td><td>${c.adjust}</td></tr>`).join("")}</table></div></details>` : ""}
+    <div class="row-btns"><button class="btn" id="imp">Import</button><button class="btn sec" id="cancel">Cancel</button></div>`;
+
+  const drawCheck = () => {
+    const bal = {};
+    for (const c of p.checks) bal[c.acc.id] = +c.acc.opening || 0;
+    const entries = [...p.items, ...p.review.map(z => reviewEntry(z, p.zakahCat)).filter(Boolean)].sort((a, b) => a.date.localeCompare(b.date));
+    const at = {}; let i = 0;
+    for (const y of p.checkYears) {
+      const end = y + "-12-31";
+      while (i < entries.length && entries[i].date <= end) effect(entries[i++], bal);
+      at[y] = { ...bal };
+    }
+    let ok = 0, total = 0;
+    const rows = p.checks.map(c => `<tr><td>${esc(c.acc.name)}</td>${p.checkYears.map(y => {
+      const ex = c.keys.reduce((s, k) => p.ye[k].vals[y] != null ? (s ?? 0) + p.ye[k].vals[y] : s, null);
+      if (ex == null) return `<td class="muted">–</td>`;
+      total++;
+      const d = round2((at[y][c.acc.id] || 0) - ex);
+      if (Math.abs(d) < 1) { ok++; return `<td class="in">✓</td>`; }
+      return `<td class="out" title="Ledger ${esc(fmtNum(at[y][c.acc.id] || 0, 2))} · Excel ${esc(fmtNum(ex, 2))}">${d > 0 ? "+" : "−"}${esc(fmtNum(Math.abs(d), 0))}</td>`;
+    }).join("")}</tr>`).join("");
+    $("#chk").innerHTML = p.checkYears.length ? `<p class="small">${ok} of ${total} year-end balances match Excel. A number is how far Ledger's balance is from Excel's (in the account's currency); tap or hover it for both values.</p>
+      <div class="hscroll"><table class="chk"><tr><th>Account</th>${p.checkYears.map(y => `<th>${y}</th>`).join("")}</tr>${rows}</table></div>` : `<p class="small muted">No year-end balances to compare.</p>`;
+  };
+  drawCheck();
+  view.querySelectorAll("[data-z]").forEach(s => s.onchange = () => { p.review[+s.dataset.z].choice = s.value; drawCheck(); });
+  $("#chk").onclick = e => { const td = e.target.closest("td[title]"); if (td) toast(td.title); };
+  $("#cancel").onclick = () => { st.step = "pick"; st.plan = null; me.render(view); };
+  $("#imp").onclick = () => {
+    const strip = ({ dup, ...t }) => t;
+    const recs = [...p.created, ...p.createdCats, ...fresh.map(strip),
+      ...p.review.filter(z => !z.dup).map(z => reviewEntry(z, p.zakahCat)).filter(Boolean).map(strip),
+      ...p.zh.map(({ year, ...z }) => ({ ...z, note: `From the Zakah History sheet (${year})` })), ...p.snaps];
+    $("#imp").disabled = true; $("#imp").textContent = "Importing…";
+    putMany(recs);
+    st.step = "pick"; st.plan = null;
+    toast(`Imported ${fmtNum(recs.length)} records`);
+    location.hash = "#/accounts";
+  };
+}
