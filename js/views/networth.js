@@ -57,6 +57,7 @@ export const networthView = {
       <div class="seg">${[["monthly", "Monthly"], ["yearly", "Year-end"]].map(([k, l]) => `<button type="button" data-v="${k}" class="${state.view === k ? "on transfer" : ""}">${l}</button>`).join("")}</div>
       ${pts.length ? `<div class="card"><h3>${state.view === "yearly" ? "Net worth at each year-end" : "Net worth at each month-end"}${pts.length < shown.length ? " (last 24)" : ""}</h3>
         ${lineChart(pts, s => state.view === "yearly" ? s.month.slice(0, 4) : monthLabel(s.month).slice(0, 3))}</div>` : ""}
+      ${state.view === "yearly" ? yearTable(list) : ""}
       <div class="card list">${shown.length ? shown.slice().reverse().map((s, i, arr) => {
         const prev = arr[i + 1];
         return `<button class="accrow" data-snap="${esc(s.id)}"><span><b>${esc(state.view === "yearly" ? "End of " + s.month.slice(0, 4) : monthLabel(s.month))}</b><small>${prev ? chg(s.total, prev.total) : "first snapshot"}${s.estimated ? " · estimated" : ""}</small></span><b>${esc(fmtAED(s.total))}</b></button>`;
@@ -71,6 +72,37 @@ export const networthView = {
     };
   }
 };
+
+// Year by year: net worth at each year-end, its change, and income, expenses and savings from your entries.
+// Entries start in 2020, so earlier years show net worth only.
+function yearTable(list) {
+  const ys = list.filter(s => s.month.endsWith("-12")).sort((a, b) => a.month.localeCompare(b.month));
+  if (!ys.length) return "";
+  const txns = all("txn");
+  const flows = y => {
+    let inc = 0, exp = 0, any = false;
+    for (const t of txns) {
+      if (!t.date || t.date.slice(0, 4) !== y) continue;
+      any = true;
+      if (t.type === "income") inc += +t.aed || 0; else if (t.type === "expense") exp += +t.aed || 0;
+    }
+    return { inc, exp, any };
+  };
+  const signed = v => `<span class="${v < 0 ? "out" : "in"}">${v < 0 ? "−" : "+"}${esc(fmtAED(Math.abs(v)))}</span>`;
+  const rows = ys.map((s, i) => {
+    const y = s.month.slice(0, 4), f = flows(y), prev = ys[i - 1];
+    const change = prev ? s.total - prev.total : null;
+    const saved = f.any ? f.inc - f.exp : null;
+    const pct = f.any && f.inc > 0 ? Math.round(saved / f.inc * 100) + "%" : "–";
+    return `<tr data-snap="${esc(s.id)}"><td><b>${y}</b></td><td>${esc(fmtAED(s.total))}</td>
+      <td>${change == null ? "–" : signed(change)}</td>
+      <td>${f.any ? esc(fmtAED(f.inc)) : "–"}</td><td>${f.any ? esc(fmtAED(f.exp)) : "–"}</td>
+      <td>${saved == null ? "–" : signed(saved)}</td><td>${pct}</td></tr>`;
+  }).join("");
+  return `<div class="card"><h3>Year by year</h3>
+    <div class="hscroll"><table class="chk"><tr><th>Year-end</th><th>Net worth</th><th>Change</th><th>Income</th><th>Expenses</th><th>Saved</th><th>Saving rate</th></tr>${rows}</table></div>
+    <p class="muted small">Change in net worth includes share prices and exchange rates, so it isn't only what you saved. Tap a year to see each account. Income and expenses come from your entries, which start in 2020.</p></div>`;
+}
 
 function openSnap(s) {
   const groups = {};
