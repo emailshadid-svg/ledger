@@ -177,3 +177,26 @@ export function merge(local, remote) {
   }
   return { data: out, localChanged, remoteChanged };
 }
+
+// ---- budgets ----
+// One monthly amount (in AED) per category; a main category's budget covers all of its sub-categories.
+export const budgets = () => all("budget").filter(b => rec(b.categoryId));
+export const budgetOf = catId => budgets().find(b => b.categoryId === catId) || null;
+export function setBudget(catId, amount) {
+  const old = budgetOf(catId);
+  if (!(amount > 0)) { if (old) remove(old.id); return; }
+  if (old && +old.amount === amount) return;
+  put({ ...(old || {}), kind: "budget", categoryId: catId, amount });
+}
+// Spending in AED between two dates (inclusive), by category id; main categories include their sub-categories.
+export function spending(from, to) {
+  const out = {};
+  for (const t of all("txn")) {
+    if (t.type !== "expense" || t.date < from || t.date > to) continue;
+    const c = rec(t.categoryId), v = +t.aed || 0;
+    const id = c ? c.id : "none";
+    out[id] = (out[id] || 0) + v;
+    if (c && c.parentId) out[c.parentId] = (out[c.parentId] || 0) + v;
+  }
+  return out;
+}

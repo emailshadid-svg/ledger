@@ -3,6 +3,7 @@ import { esc, fmtAED, today, monthKey, monthLabel } from "../util.js";
 import { txns, netWorth, mainCategoryOf, accounts } from "../data.js";
 import { barList, MORE } from "../ui.js";
 import { txnListHTML, wireTxnList } from "./txns.js";
+import { homeBudgetCard } from "./budgets.js";
 
 export const homeView = {
   title: "Home",
@@ -23,6 +24,7 @@ export const homeView = {
         <div class="kpi"><small>Saved this month</small><b class="${inc - exp >= 0 ? "in" : "out"}">${esc(fmtAED(inc - exp))}</b></div>
         <div class="kpi"><small>Net worth</small><b>${esc(fmtAED(netWorth()))}</b></div>
       </div>
+      ${homeBudgetCard()}
       <div class="card"><h3>Top spending this month</h3>${top.length ? barList(top, v => fmtAED(v)) : `<div class="empty small">No spending recorded this month.</div>`}</div>
       <div class="card"><h3>Recent entries</h3><div class="list" id="recent"></div><a class="more-link" href="#/txns">All transactions ›</a></div>`;
     const recent = all.slice(0, 8), el = view.querySelector("#recent");
