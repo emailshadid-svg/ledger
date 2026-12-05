@@ -3,10 +3,12 @@ import { $, esc, fmtMoney, fmtAED, round2, toast } from "../util.js";
 import { rec, accounts, balances, rate, netWorth, put, remove, isUsedAccount, txns, currencies, ACCOUNT_TYPES, typeLabel } from "../data.js";
 import { openSheet, closeSheet, confirmSheet } from "../ui.js";
 import { txnListHTML, wireTxnList, openTxnForm } from "./txns.js";
-import { positions, trades } from "../data.js";
+import { positions, trades, cashAccountOf } from "../data.js";
 import { tradeListHTML, wireTradeList, openTradeForm } from "./stocks.js";
 
 const owedLike = t => t === "card";
+// Accounts a broker's trades can be paid from: bank, cash or deposit accounts in the same currency.
+export const payFromOptions = (ccy, exceptId) => accounts().filter(x => !x.archived && x.id !== exceptId && ["bank", "cash", "deposit"].includes(x.type) && x.currency === ccy);
 const sharesWorth = id => positions().list.filter(p => p.accountId === id).reduce((s, p) => s + p.value, 0);
 
 export const accountsView = {
@@ -61,13 +63,22 @@ export const accountView = {
       const ps = positions().list.filter(p => p.accountId === a.id && p.qty > 0);
       const worth = ps.reduce((s, p) => s + p.value, 0);
       const tr = trades().filter(t => t.accountId === a.id);
-      al.insertAdjacentHTML("beforebegin", `<div class="kpis"><div class="kpi"><small>Cash</small><b>${esc(fmtMoney(b, a.currency))}</b></div>
+      const pf = rec(a.payFrom);
+      al.insertAdjacentHTML("beforebegin", `<div class="kpis"><div class="kpi"><small>Cash at broker</small><b>${esc(fmtMoney(b, a.currency))}</b></div>
         <div class="kpi"><small>Shares worth</small><b>${esc(fmtMoney(worth, a.currency, 0))}</b></div></div>
+        ${pf ? `<p class="muted small">Buys are paid from <b>${esc(pf.name)}</b> and sales and dividends go back into it (change in Edit account).</p>` : ""}
         <div class="row-btns top0"><button class="btn" id="tradeHere">+ Trade</button><a class="btn sec" href="#/stocks">Profit & loss</a></div>
         <div class="grouphead"><span>Stock trades</span><span>${tr.length}</span></div><div class="card list" id="trl"></div>
         <div class="grouphead"><span>Money in and out</span></div>`);
       const trl = $("#trl"); trl.innerHTML = tradeListHTML(tr, { showBroker: false }); wireTradeList(trl);
       $("#tradeHere").onclick = () => openTradeForm(null, { accountId: a.id });
+    } else {
+      // Stock trades paid from this account (e.g. buys taken straight from the bank).
+      const tr = trades().filter(t => t.accountId !== a.id && cashAccountOf(t) === a.id);
+      if (tr.length) {
+        al.insertAdjacentHTML("afterend", `<div class="grouphead"><span>Stock trades paid from here</span><span>${tr.length}</span></div><div class="card list" id="trl"></div>`);
+        const trl = $("#trl"); trl.innerHTML = tradeListHTML(tr); wireTradeList(trl);
+      }
     }
     $("#addHere").onclick = () => openTxnForm(null, { accountId: a.id });
     $("#editAcc").onclick = () => openAccountForm(a);
@@ -89,6 +100,7 @@ export function openAccountForm(a) {
       </div>
       <label id="abLab">Current balance<input id="ab" type="number" inputmode="decimal" step="0.01" value="${round2(owedLike(a.type) ? -bal : bal)}"></label>
       <p class="hint" id="abHint"></p>
+      <label id="apfLab">Buys paid from / sales paid into<select id="apf"></select></label>
       <label class="check"><input type="checkbox" id="az" ${a.zakah ? "checked" : ""}> Counts for Zakah</label>
       ${editing ? `<label class="check"><input type="checkbox" id="aa" ${a.archived ? "checked" : ""}> Archived (hide from lists; history is kept)</label>` : ""}
       <label>Note<input id="ano" value="${esc(a.note || "")}" placeholder="optional, e.g. account number ending"></label>
@@ -101,8 +113,16 @@ export function openAccountForm(a) {
     $("#abLab").firstChild.textContent = card ? "Amount owed now" : "Current balance";
     $("#abHint").textContent = editing ? "Changing this adjusts the starting balance; your entries stay as they are." : card ? "Enter what you owe today (0 if paid off)." : "What's in it today.";
     if ($("#at").value === "card" || $("#at").value === "loan") { if (!editing) $("#az").checked = $("#at").value !== "card"; }
+    const broker = $("#at").value === "broker";
+    $("#apfLab").hidden = !broker;
+    if (broker) {
+      const cur = $("#apf").value || a.payFrom || "";
+      $("#apf").innerHTML = `<option value="">This account's own cash</option>` + payFromOptions($("#ac").value, a.id)
+        .map(x => `<option value="${esc(x.id)}" ${cur === x.id ? "selected" : ""}>${esc(x.name)}</option>`).join("");
+      if (!editing) $("#abHint").textContent = "Cash kept in the trading account itself (0 if buys come straight from your bank).";
+    }
   };
-  $("#at").onchange = syncLabels; syncLabels();
+  $("#at").onchange = syncLabels; $("#ac").onchange = syncLabels; syncLabels();
   $("#ax").onclick = closeSheet;
   $("#af").onsubmit = e => {
     e.preventDefault();
@@ -113,6 +133,7 @@ export function openAccountForm(a) {
     const flows = round2(bal - (+a.opening || 0)); // effect of entries so far
     const r = { ...(editing ? a : {}), kind: "account", name, type, currency: $("#ac").value, opening: round2(target - flows),
       zakah: $("#az").checked, note: $("#ano").value.trim(), archived: editing ? $("#aa").checked : false };
+    if (type === "broker") r.payFrom = $("#apf").value; else delete r.payFrom;
     const saved = put(r); closeSheet(); toast(editing ? "Saved" : "Account added");
     if (!editing) location.hash = "#/accounts";
     return saved;

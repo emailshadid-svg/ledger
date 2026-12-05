@@ -81,7 +81,7 @@ export function balances() {
       bal[t.toAccountId] = (bal[t.toAccountId] || 0) + (t.toAmount != null ? +t.toAmount : amt);
     }
   }
-  for (const t of all("trade")) bal[t.accountId] = (bal[t.accountId] || 0) + tradeCash(t);
+  for (const t of all("trade")) { const c = cashAccountOf(t); bal[c] = (bal[c] || 0) + tradeCash(t); }
   for (const k in bal) bal[k] = round2(bal[k]);
   return bal;
 }
@@ -98,6 +98,8 @@ export function netWorth() {
 export const TRADE_TYPES = [["buy", "Buy"], ["sell", "Sell"], ["dividend", "Dividend"], ["fee", "Fee"]];
 export const stocks = () => all("stock").sort((a, b) => a.symbol.localeCompare(b.symbol));
 export const brokers = () => accounts().filter(a => a.type === "broker");
+// The account a trade's money comes from or goes to: the broker's own cash, or a bank account it pays from.
+export const cashAccountOf = t => (t.cashAccountId && rec(t.cashAccountId)) ? t.cashAccountId : t.accountId;
 export const trades = () => all("trade").sort((a, b) => b.date.localeCompare(a.date) || (b.createdAt || 0) - (a.createdAt || 0));
 export function tradeCash(t) {
   const q = +t.qty || 0, p = +t.price || 0, f = +t.fee || 0;
@@ -155,7 +157,7 @@ export function remove(id) {
   S.data.records[id] = { id, kind: old.kind, deleted: true, updatedAt: Math.max(Date.now(), (old.updatedAt || 0) + 1), dev: S.deviceId };
   changed();
 }
-export const isUsedAccount = id => all("txn").some(t => t.accountId === id || t.toAccountId === id) || all("trade").some(t => t.accountId === id);
+export const isUsedAccount = id => all("txn").some(t => t.accountId === id || t.toAccountId === id) || all("trade").some(t => t.accountId === id || t.cashAccountId === id);
 export const isUsedStock = id => all("trade").some(t => t.stockId === id);
 export const isUsedCategory = id => all("txn").some(t => t.categoryId === id) || all("category").some(c => c.parentId === id);
 

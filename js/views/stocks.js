@@ -2,6 +2,7 @@
 import { $, esc, fmtNum, fmtMoney, fmtAED, today, dayLabel, round2, toast } from "../util.js";
 import { rec, all, rate, put, remove, balances, stocks, brokers, trades, tradeCash, positions, isUsedStock, TRADE_TYPES } from "../data.js";
 import { openSheet, closeSheet, confirmSheet } from "../ui.js";
+import { payFromOptions } from "./accounts.js";
 
 const fmtPrice = n => n == null ? "—" : fmtNum(n, Math.abs(n * 100 % 1) > 1e-6 ? 3 : 2);
 const fmtQty = n => fmtNum(n, Math.abs(n % 1) > 1e-6 ? 2 : 0);
@@ -165,6 +166,7 @@ export function openTradeForm(t, preset = {}) {
         <label>Date<input id="td" type="date" required value="${esc(t.date)}"></label>
         <label>Broker<select id="ta">${bks.map(b => `<option value="${esc(b.id)}" ${t.accountId === b.id ? "selected" : ""}>${esc(b.name)}</option>`).join("")}</select></label>
       </div>
+      <label id="tcLab">Paid from<select id="tc"></select></label>
       <label id="tsLab">Stock<select id="ts">${stockOpts(t.stockId)}</select></label>
       <div class="grid2" id="newStock" hidden>
         <label>Symbol<input id="nsy" placeholder="e.g. EMAAR" autocapitalize="characters"></label>
@@ -190,28 +192,38 @@ export function openTradeForm(t, preset = {}) {
     return positions({ list: others }).list.find(p => p.accountId === $("#ta").value && p.stockId === $("#ts").value);
   };
   const ccy = () => rec($("#ta").value)?.currency || "AED";
+  let cashSel = editing ? (t.cashAccountId || "") : (rec(t.accountId)?.payFrom || "");
+  const fillCash = () => {
+    const b = rec($("#ta").value), opts = payFromOptions(ccy(), b?.id);
+    if (cashSel && !opts.some(o => o.id === cashSel)) cashSel = "";
+    $("#tc").innerHTML = `<option value="">${esc(b?.name || "Broker")} cash</option>` + opts.map(o => `<option value="${esc(o.id)}" ${cashSel === o.id ? "selected" : ""}>${esc(o.name)}</option>`).join("");
+  };
+  const cashName = () => $("#tc").selectedOptions[0]?.text || "broker cash";
+  fillCash();
   const update = () => {
     document.querySelectorAll("#tseg button").forEach(b => b.className = b.dataset.t === type ? "on " + ({ buy: "expense", sell: "income", dividend: "income", fee: "expense" })[type] : "");
     const trade = type === "buy" || type === "sell";
     $("#qp").hidden = !trade; $("#amtLab").hidden = trade;
     $("#tsLab").firstChild.textContent = type === "fee" ? "Stock (optional)" : "Stock";
     $("#newStock").hidden = $("#ts").value !== "new";
+    $("#tcLab").firstChild.textContent = type === "buy" || type === "fee" ? "Paid from" : "Received into";
     $("#amtLab").firstChild.textContent = type === "dividend" ? `Dividend received (${ccy()})` : `Fee paid (${ccy()})`;
     let hint = "";
     if (trade) {
       const q = +$("#tq").value || 0, p = +$("#tp").value || 0, fe = +$("#tfee").value || 0;
-      if (q && p) hint = type === "buy" ? `Total paid from broker cash: ${fmtMoney(q * p + fe, ccy(), 2)}` : `Received into broker cash: ${fmtMoney(q * p - fe, ccy(), 2)}`;
+      if (q && p) hint = type === "buy" ? `Total paid from ${cashName()}: ${fmtMoney(q * p + fe, ccy(), 2)}` : `Received into ${cashName()}: ${fmtMoney(q * p - fe, ccy(), 2)}`;
       const h = $("#ts").value && $("#ts").value !== "new" ? held() : null;
       if (type === "sell") {
         hint += (hint ? " · " : "") + (h && h.qty > 0 ? `You held ${fmtQty(h.qty)} here at avg ${fmtPrice(h.avg)}` : "No shares of this stock held at this broker on that date");
         if (h && h.qty > 0 && q && p) { const prof = q * p - fe - h.avg * Math.min(q, h.qty); hint += ` · profit ${prof >= 0 ? "+" : "−"}${fmtMoney(Math.abs(prof), ccy(), 2)}`; }
       }
-    } else if (type === "dividend") hint = "Paid into the broker's cash.";
-    else hint = "For fees not part of a trade, e.g. custody or account fees. Taken from the broker's cash.";
+    } else if (type === "dividend") hint = `Paid into ${cashName()}.`;
+    else hint = "For fees not part of a trade, e.g. custody or account fees.";
     $("#thint").textContent = hint;
   };
   document.querySelectorAll("#tseg button").forEach(b => b.onclick = () => { type = b.dataset.t; update(); });
-  ["#ta", "#ts", "#td"].forEach(s => $(s).onchange = () => { update(); if (s === "#ts" && $("#ts").value === "new") $("#nsy").focus(); });
+  $("#tc").onchange = () => { cashSel = $("#tc").value; update(); };
+  ["#ta", "#ts", "#td"].forEach(s => $(s).onchange = () => { if (s === "#ta") { cashSel = rec($("#ta").value)?.payFrom || ""; fillCash(); } update(); if (s === "#ts" && $("#ts").value === "new") $("#nsy").focus(); });
   ["#tq", "#tp", "#tfee"].forEach(s => $(s).oninput = update);
   update();
   $("#tx").onclick = closeSheet;
@@ -228,7 +240,7 @@ export function openTradeForm(t, preset = {}) {
     }
     if (!stockId && type !== "fee") return toast("Choose the stock");
     const trade = type === "buy" || type === "sell";
-    const r = { ...(editing ? t : {}), kind: "trade", type, date: $("#td").value, accountId: $("#ta").value, stockId: stockId || "", note: $("#tn").value.trim() };
+    const r = { ...(editing ? t : {}), kind: "trade", type, date: $("#td").value, accountId: $("#ta").value, cashAccountId: $("#tc").value, stockId: stockId || "", note: $("#tn").value.trim() };
     if (trade) {
       r.qty = +$("#tq").value; r.price = +$("#tp").value; r.fee = round2($("#tfee").value || 0); delete r.amount;
       if (!(r.qty > 0)) return toast("Enter the number of shares");
