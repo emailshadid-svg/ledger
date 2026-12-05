@@ -22,7 +22,7 @@ export const stocksView = {
   render(view) {
     const bks = brokers();
     if (!bks.length) {
-      view.innerHTML = `<div class="note">Add your broker accounts first: go to <a href="#/accounts">Accounts</a>, press <b>+ Add account</b>, choose type <b>Broker</b> (for example "ADIB" and "Al Ansari Stocks") and enter the cash currently in each.</div>`;
+      view.innerHTML = `<div class="note">Add your broker accounts first: go to <a href="#/accounts">Accounts</a>, press <b>+ Add account</b>, choose type <b>Broker</b> (for example "ADIB" and "Al Ansari Stocks") and enter the cash currently in each. Or <a href="#/tradeimport">import trades from a broker file</a>.</div>`;
       return;
     }
     if (f.broker && !rec(f.broker)) f.broker = "";
@@ -49,7 +49,7 @@ export const stocksView = {
         <select id="sb"><option value="">All brokers</option>${bks.map(b => `<option value="${esc(b.id)}" ${f.broker === b.id ? "selected" : ""}>${esc(b.name)}</option>`).join("")}</select>
         <select id="sy"><option value="">Since the start</option>${years.map(y => `<option ${f.year === y ? "selected" : ""}>${y}</option>`).join("")}</select>
       </div>
-      <div class="row-btns top0"><button class="btn" id="addTrade">+ Trade</button><button class="btn sec" id="prices">Update prices</button></div>
+      <div class="row-btns top0"><button class="btn" id="addTrade">+ Trade</button><button class="btn sec" id="prices">Update prices</button><a class="btn sec" href="#/tradeimport">Import trades</a></div>
       <div class="kpi big"><small>Total profit / loss${f.year ? " in " + esc(f.year) : " since the start"}</small>${pl(f.year && !showUnreal ? tot.total - tot.unrealized : tot.total)}
         <small>${showUnreal ? "sales + shares still held + dividends" : "sales + dividends in " + esc(f.year)}${tot.otherFees ? " − other fees" : ""}, in AED</small></div>
       <div class="kpis">

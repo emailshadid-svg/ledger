@@ -104,6 +104,7 @@ export const brokers = () => accounts().filter(a => a.type === "broker");
 export const cashAccountOf = t => (t.cashAccountId && rec(t.cashAccountId)) ? t.cashAccountId : t.accountId;
 export const trades = () => all("trade").sort((a, b) => b.date.localeCompare(a.date) || (b.createdAt || 0) - (a.createdAt || 0));
 export function tradeCash(t) {
+  if (t.preHeld) return 0; // shares held from before a broker statement: paid for earlier, outside Ledger
   const q = +t.qty || 0, p = +t.price || 0, f = +t.fee || 0;
   if (t.type === "buy") return -(q * p + f);
   if (t.type === "sell") return q * p - f;
