@@ -3,7 +3,7 @@
 // Nothing is saved until the user has checked the summary and pressed Import.
 import { $, esc, uid, round2, toast, fmtNum, today, isoDate } from "../util.js";
 import { all, rec, accounts, categories, rate, putMany } from "../data.js";
-import { parseWorkbook, serialToISO, parseDate, parseAmount } from "../importer.js";
+import { parseWorkbook, parseXLSX, serialToISO, parseDate, parseAmount } from "../importer.js";
 import { hijriYear } from "./zakah.js";
 
 const st = { step: "pick", plan: null, err: "" };
@@ -46,7 +46,38 @@ export const xlimportView = {
         <p class="hint">If some rows lost their account in the newer workbook, an older copy fills them in from the same rows.</p>
         ${st.err ? `<div class="note">${esc(st.err)}</div>` : ""}
         <div class="row-btns"><button class="btn" id="go">Read the files</button></div>
+      </div>
+      <div class="card"><h3>Closing balances 2014–2025</h3>
+        <p class="muted small">Loads the year-end balances exactly as they are in the closing form, using the settings file above. Stock Cash is left out (it will be fixed later). No entries are changed.</p>
+        <label>Closing form<input type="file" id="cf" accept=".xlsx"></label>
+        <div class="row-btns"><button class="btn sec" id="cgo">Read closing form</button></div>
+        <div id="cres"></div>
       </div>`;
+    $("#cgo").onclick = async () => {
+      const cf = $("#cf").files[0], mf = $("#mf").files[0];
+      if (!cf || !mf) return toast("Choose the settings file above and the closing form");
+      try {
+        const map = JSON.parse(await mf.text());
+        if (map.format !== "ledger-excel-map") throw new Error("That isn't a Ledger import settings file.");
+        const sh = map.sheets || {};
+        const rows = await parseXLSX(await cf.arrayBuffer());
+        if (!rows || !rows.length) throw new Error("The closing form has no rows.");
+        // Stock Cash is left out for now; the year-end totals are built the same way as the Excel import.
+        const map2 = { ...map, accounts: Object.fromEntries(Object.entries(map.accounts || {}).filter(([k]) => key(k) !== "stock cash")) };
+        const wb = { [sh.transactions]: [], [sh.yearEnds]: rows, [sh.zakahHistory]: [] };
+        const plan = buildPlan(map2, wb, null);
+        // Only AED, US dollar and Jordan dinar accounts count, as in Excel's Total AED. AED is taken as it is.
+        const snaps = plan.snaps.map(s => {
+          const items = s.items.filter(i => ["AED", "USD", "JOD"].includes(i.currency))
+            .map(i => i.currency === "AED" ? { ...i, aed: round2(i.value) } : i);
+          return { ...s, items, total: round2(items.reduce((t, i) => t + i.aed, 0)), source: "closing", takenOn: today() };
+        }).filter(s => s.items.length);
+        if (!snaps.length) throw new Error("No year-end balances were found in the closing form.");
+        $("#cres").innerHTML = `<p class="small">${snaps.length} year-ends ready (${snaps[0].month.slice(0, 4)} to ${snaps[snaps.length - 1].month.slice(0, 4)}). Stock Cash is left out. Accounts in Canadian dollars and Qatari riyals are left out too, because Excel's total doesn't include them.</p>
+          <div class="row-btns"><button class="btn" id="csave">Save closing balances</button></div>`;
+        $("#csave").onclick = () => { putMany(snaps); toast(`Saved ${snaps.length} year-ends. See Net worth › Year-end.`); };
+      } catch (e) { $("#cres").innerHTML = `<div class="note">${esc(e.message || String(e))}</div>`; }
+    };
     $("#go").onclick = async () => {
       const xf = $("#xf").files[0], mf = $("#mf").files[0];
       if (!xf || !mf) return toast("Choose both files");
