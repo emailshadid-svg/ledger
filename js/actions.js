@@ -1,3 +1,3 @@
 // Actions provided by main.js (locking, reconnecting) so screens can call them without import cycles.
 export const actions = { lock: () => {}, reconnect: () => {}, showRecoveryKey: async () => {} };
-export const VERSION = "0.8.0";
+export const VERSION = "0.9.0";

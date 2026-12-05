@@ -75,7 +75,7 @@ export const txnsView = {
 };
 
 // ---- add / edit form ----
-function accountOptions(selected, excludeId) {
+export function accountOptions(selected, excludeId) {
   const bal = balances(), groups = {};
   for (const a of accounts()) {
     if (a.id === excludeId) continue;
@@ -85,7 +85,7 @@ function accountOptions(selected, excludeId) {
   return Object.entries(groups).map(([g, list]) => `<optgroup label="${esc(g)}">${list.map(a =>
     `<option value="${esc(a.id)}" ${a.id === selected ? "selected" : ""}>${esc(a.name)} (${esc(fmtMoney(bal[a.id] || 0, a.currency))})</option>`).join("")}</optgroup>`).join("");
 }
-function categoryOptions(type, selected) {
+export function categoryOptions(type, selected) {
   const tree = categoryTree(type);
   const listed = tree.some(m => m.id === selected || m.subs.some(s => s.id === selected));
   const keep = selected && !listed && rec(selected) ? `<option value="${esc(selected)}" selected>${esc(categoryName(selected, { full: true }))} (hidden)</option>` : "";
@@ -160,7 +160,8 @@ export function openTxnForm(t, preset = {}) {
       r.toAccountId = b.id; r.categoryId = null;
       r.toAmount = a.currency !== b.currency ? round2($("#ftoamt").value || amount * rate(a.currency) / (rate(b.currency) || 1)) : null;
     } else { r.categoryId = $("#fcat").value || null; r.toAccountId = null; r.toAmount = null; }
-    put(r); lastAccount = a.id; closeSheet(); toast(editing ? "Saved" : "Added");
+    const saved = put(r); lastAccount = a.id; closeSheet(); toast(editing ? "Saved" : "Added");
+    if (!editing && preset.onSave) preset.onSave(saved);
   };
   if (editing) $("#fdel").onclick = async () => {
     if (await confirmSheet("Delete this entry?", "It will be removed on all your devices.")) { remove(t.id); toast("Deleted"); }

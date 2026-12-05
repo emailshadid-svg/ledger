@@ -4,6 +4,7 @@ import { txns, netWorth, mainCategoryOf, accounts } from "../data.js";
 import { barList, MORE } from "../ui.js";
 import { txnListHTML, wireTxnList } from "./txns.js";
 import { homeBudgetCard } from "./budgets.js";
+import { homeDueCard, wireRows } from "./recurring.js";
 
 export const homeView = {
   title: "Home",
@@ -18,6 +19,7 @@ export const homeView = {
     const top = Object.entries(byCat).sort((a, b) => b[1] - a[1]).slice(0, 6).map(([label, value]) => ({ label, value }));
     view.innerHTML = `
       ${!accounts().length ? `<div class="note">Welcome! Start by adding your accounts under <a href="#/accounts">Accounts</a>, then add entries with <b>＋</b>.</div>` : ""}
+      ${homeDueCard()}
       <div class="kpis">
         <div class="kpi"><small>Spent in ${esc(monthLabel(m))}</small><b class="out">${esc(fmtAED(exp))}</b></div>
         <div class="kpi"><small>Income in ${esc(monthLabel(m))}</small><b class="in">${esc(fmtAED(inc))}</b></div>
@@ -29,6 +31,7 @@ export const homeView = {
       <div class="card"><h3>Recent entries</h3><div class="list" id="recent"></div><a class="more-link" href="#/txns">All transactions ›</a></div>`;
     const recent = all.slice(0, 8), el = view.querySelector("#recent");
     el.innerHTML = txnListHTML(recent, 8); wireTxnList(el, recent, 8);
+    const dc = view.querySelector(".duecard"); if (dc) wireRows(dc);
   }
 };
 
