@@ -2,72 +2,19 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Ledger — connection test</title>
-<style>
-  body{font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;background:#f6f7f9;color:#15181d;margin:0;padding:24px;line-height:1.5}
-  .card{max-width:520px;margin:0 auto;background:#fff;border:1px solid #e6e8ec;border-radius:14px;padding:20px}
-  h1{font-size:18px;margin:0 0 8px}
-  button{background:#2f6f4f;color:#fff;border:0;border-radius:10px;padding:12px 18px;font-size:15px;font-weight:600;cursor:pointer}
-  .ok{color:#1f7a4d}.bad{color:#c23b3b}.muted{color:#6b7280;font-size:13px}
-  ol{padding-left:20px}
-</style>
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#2f6f4f">
+<meta name="referrer" content="no-referrer">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self' https://login.microsoftonline.com https://graph.microsoft.com https://*.sharepoint.com https://*.1drv.com https://*.livefilestore.com https://*.onedrive.com; form-action 'self'; base-uri 'self'; frame-ancestors 'none'">
+<title>Ledger</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icons/icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="icons/icon-192.png">
+<link rel="stylesheet" href="css/app.css">
+<script type="module" src="js/main.js"></script>
 </head>
 <body>
-<div class="card">
-  <h1>Ledger — connection test</h1>
-  <p class="muted">Checks that this app can sign in to your Microsoft account and use its own private OneDrive folder. Nothing else is read.</p>
-  <button id="go">Sign in with Microsoft and test</button>
-  <ol id="log"></ol>
-</div>
-<script>
-"use strict";
-// Microsoft sign-in with PKCE (no outside libraries). The client ID is public, not a secret.
-const CLIENT_ID = "0b99b260-bb16-46be-a71e-5e6832e6f996";
-const AUTHORITY = "https://login.microsoftonline.com/consumers/oauth2/v2.0";
-const SCOPES = "Files.ReadWrite.AppFolder offline_access";
-const REDIRECT = location.origin + location.pathname;
-
-const log = (msg, cls) => { const li = document.createElement("li"); li.textContent = msg; if (cls) li.className = cls; document.getElementById("log").appendChild(li); };
-const b64url = buf => btoa(String.fromCharCode(...new Uint8Array(buf))).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
-const randomString = n => b64url(crypto.getRandomValues(new Uint8Array(n)));
-
-async function signIn() {
-  const verifier = randomString(64), state = randomString(16);
-  const challenge = b64url(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(verifier)));
-  sessionStorage.setItem("pkce", JSON.stringify({ verifier, state }));
-  const p = new URLSearchParams({ client_id: CLIENT_ID, response_type: "code", redirect_uri: REDIRECT, scope: SCOPES,
-    response_mode: "query", code_challenge: challenge, code_challenge_method: "S256", state });
-  location.assign(AUTHORITY + "/authorize?" + p);
-}
-
-async function finish(params) {
-  const saved = JSON.parse(sessionStorage.getItem("pkce") || "null");
-  sessionStorage.removeItem("pkce");
-  history.replaceState(null, "", REDIRECT); // drop the code from the address bar
-  if (params.get("error")) { log("Microsoft said: " + params.get("error") + " — " + (params.get("error_description") || ""), "bad"); return; }
-  if (!saved || saved.state !== params.get("state")) { log("Sign-in response didn't match this page. Try again.", "bad"); return; }
-  log("Signed in to Microsoft ✓", "ok");
-  const r = await fetch(AUTHORITY + "/token", { method: "POST", headers: { "Content-Type": "application/x-www-form-urlencoded" },
-    body: new URLSearchParams({ client_id: CLIENT_ID, grant_type: "authorization_code", code: params.get("code"),
-      redirect_uri: REDIRECT, code_verifier: saved.verifier, scope: SCOPES }) });
-  const tok = await r.json();
-  if (!tok.access_token) { log("Couldn't get access: " + (tok.error_description || tok.error || r.status), "bad"); return; }
-  log("App was allowed to use its OneDrive folder ✓", "ok");
-  const url = "https://graph.microsoft.com/v1.0/me/drive/special/approot:/connection-test.txt:/content";
-  const text = "Ledger connection test " + new Date().toISOString();
-  const put = await fetch(url, { method: "PUT", headers: { Authorization: "Bearer " + tok.access_token, "Content-Type": "text/plain" }, body: text });
-  if (!put.ok) { log("Couldn't write the test file (" + put.status + ")", "bad"); return; }
-  log("Wrote a test file to OneDrive › Apps › Ledger ✓", "ok");
-  const get = await fetch(url, { headers: { Authorization: "Bearer " + tok.access_token } });
-  const back = get.ok ? await get.text() : "";
-  if (back === text) log("Read it back correctly ✓ — everything works.", "ok");
-  else log("Read-back didn't match (" + get.status + ")", "bad");
-}
-
-document.getElementById("go").onclick = () => signIn().catch(e => log("Error: " + e.message, "bad"));
-const q = new URLSearchParams(location.search);
-if (q.has("code") || q.has("error")) finish(q).catch(e => log("Error: " + e.message, "bad"));
-</script>
+<div class="gate"><div class="gate-card"><div class="logo">Ledger</div><p class="muted">Loading…</p></div></div>
+<noscript>Ledger needs JavaScript.</noscript>
 </body>
 </html>
