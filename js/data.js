@@ -10,7 +10,7 @@ export const S = {
 
 export const ACCOUNT_TYPES = [
   ["bank", "Bank"], ["cash", "Cash"], ["card", "Credit card"], ["deposit", "Deposit / bond"],
-  ["broker", "Broker"], ["asset", "Gold & assets"], ["loan", "Money lent"]
+  ["broker", "Broker"], ["asset", "Gold & assets"], ["loan", "Owed to me"]
 ];
 export const typeLabel = t => (ACCOUNT_TYPES.find(x => x[0] === t) || [, t])[1];
 

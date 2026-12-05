@@ -82,10 +82,10 @@ export const accountView = {
       }
     }
     if (a.type === "loan") {
-      $("#addHere").insertAdjacentHTML("beforebegin", `<button class="btn" id="lendMore">Lend more</button><button class="btn" id="repayHere" ${b > 0.004 ? "" : "disabled"}>Repayment</button>`);
+      $("#addHere").insertAdjacentHTML("beforebegin", `<button class="btn" id="lendMore">Lend or pay more</button><button class="btn" id="repayHere" ${b > 0.004 ? "" : "disabled"}>Repayment</button>`);
       $("#addHere").remove();
       $("#lendMore").onclick = () => openLendForm(a.id); $("#repayHere").onclick = () => openRepayForm(a.id);
-      document.querySelector(".back").outerHTML = `<a class="back" href="#/loans">‹ Loans</a>`;
+      document.querySelector(".back").outerHTML = `<a class="back" href="#/loans">‹ Money owed to me</a>`;
     } else $("#addHere").onclick = () => openTxnForm(null, { accountId: a.id });
     $("#editAcc").onclick = () => openAccountForm(a);
   }

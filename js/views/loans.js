@@ -21,7 +21,7 @@ function history(id) {
 }
 
 export const loansView = {
-  title: "Loans",
+  title: "Money owed to me",
   render(view) {
     const bal = balances(), list = people().filter(p => !p.archived);
     const owing = list.filter(p => (bal[p.id] || 0) > 0.004).sort((a, b) => (bal[b.id] || 0) * rate(b.currency) - (bal[a.id] || 0) * rate(a.currency));
@@ -34,7 +34,7 @@ export const loansView = {
     };
     view.innerHTML = `
       <div class="kpi big"><small>Still owed to you</small><b>${esc(fmtAED(total))}</b><small>${owing.length} ${owing.length === 1 ? "person" : "people"}, in AED at your rates</small></div>
-      <div class="row-btns top0"><button class="btn" id="lend">+ Lend money</button><button class="btn sec" id="repay" ${owing.length ? "" : "disabled"}>Record repayment</button></div>
+      <div class="row-btns top0"><button class="btn" id="lend">+ Lend or pay for someone</button><button class="btn sec" id="repay" ${owing.length ? "" : "disabled"}>Record repayment</button></div>
       <div class="grouphead"><span>Owe you</span><span>${owing.length}</span></div>
       <div class="card list">${owing.length ? owing.map(row).join("") : `<div class="empty small">Nobody owes you money.</div>`}</div>
       ${settled.length ? `<div class="grouphead"><span>Paid back</span><span>${settled.length}</span></div><div class="card list">${settled.map(row).join("")}</div>` : ""}
@@ -52,7 +52,7 @@ export function openLendForm(personId = "") {
   if (!money.length) return toast("Add a bank or cash account first");
   const ps = people().filter(p => !p.archived);
   openSheet(`
-    <h2>Lend money</h2>
+    <h2>Lend or pay for someone</h2>
     <form id="lf" autocomplete="off">
       <label>Person<select id="lp"><option value="new">＋ New person…</option>${ps.map(p => `<option value="${esc(p.id)}" ${p.id === personId ? "selected" : ""}>${esc(p.name)}</option>`).join("")}</select></label>
       <label id="lnLab">Name<input id="ln" placeholder="e.g. Khalid"></label>
@@ -61,7 +61,7 @@ export function openLendForm(personId = "") {
         <label>Amount<input id="la" type="number" inputmode="decimal" step="0.01" min="0" required></label>
         <label>Date<input id="ld" type="date" required value="${today()}"></label>
       </div>
-      <label>Note<input id="lno" placeholder="optional, e.g. to be repaid in June"></label>
+      <label>Note<input id="lno" placeholder="optional, e.g. School fee Term 2"></label>
       <p class="hint" id="lh"></p>
       <div class="row-btns"><button class="btn" type="submit">Save</button><button class="btn sec" type="button" id="lx">Cancel</button></div>
     </form>`);
@@ -88,7 +88,7 @@ export function openLendForm(personId = "") {
       p ||= put({ kind: "account", name, type: "loan", currency: from.currency, opening: 0, zakah: true, archived: false, note: "" });
     }
     put({ kind: "txn", type: "transfer", date: $("#ld").value, amount, accountId: from.id, toAccountId: p.id, toAmount: null, categoryId: null,
-      payee: "Lent to " + p.name, note: $("#lno").value.trim(), aed: round2(amount * rate(from.currency)) });
+      payee: "Lent / paid for " + p.name, note: $("#lno").value.trim(), aed: round2(amount * rate(from.currency)) });
     if (p.archived) put({ ...p, archived: false });
     closeSheet(); toast("Saved");
   };

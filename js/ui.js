@@ -11,7 +11,7 @@ const NAV = [
   ["more", "More", "M5 12h.01M12 12h.01M19 12h.01"]
 ];
 export const MORE = [
-  ["budgets", "Budgets"], ["stocks", "Stocks"], ["loans", "Loans"], ["reports", "Reports"], ["zakah", "Zakah"], ["settings", "Settings"]
+  ["budgets", "Budgets"], ["stocks", "Stocks"], ["loans", "Money owed to me"], ["reports", "Reports"], ["zakah", "Zakah"], ["settings", "Settings"]
 ];
 const icon = d => `<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${d}"/></svg>`;
 
