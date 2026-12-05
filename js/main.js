@@ -11,12 +11,14 @@ import { homeView, moreView, soon } from "./views/home.js";
 import { txnsView, openTxnForm } from "./views/txns.js";
 import { accountsView, accountView } from "./views/accounts.js";
 import { settingsView, categoriesView } from "./views/settings.js";
+import { stocksView, stockView } from "./views/stocks.js";
 
 const AUTO_LOCK_MS = 5 * 60e3;
 const routes = {
   home: homeView, txns: txnsView, accounts: accountsView, account: accountView, more: moreView,
   settings: settingsView, categories: categoriesView,
-  budgets: soon("Budgets"), stocks: soon("Stocks"), loans: soon("Loans"), reports: soon("Reports"), zakah: soon("Zakah")
+  stocks: stocksView, stock: stockView,
+  budgets: soon("Budgets"), loans: soon("Loans"), reports: soon("Reports"), zakah: soon("Zakah")
 };
 
 // ---------- full-screen panels (before the app is unlocked) ----------

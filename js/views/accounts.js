@@ -3,8 +3,11 @@ import { $, esc, fmtMoney, fmtAED, round2, toast } from "../util.js";
 import { rec, accounts, balances, rate, netWorth, put, remove, isUsedAccount, txns, currencies, ACCOUNT_TYPES, typeLabel } from "../data.js";
 import { openSheet, closeSheet, confirmSheet } from "../ui.js";
 import { txnListHTML, wireTxnList, openTxnForm } from "./txns.js";
+import { positions, trades } from "../data.js";
+import { tradeListHTML, wireTradeList, openTradeForm } from "./stocks.js";
 
 const owedLike = t => t === "card";
+const sharesWorth = id => positions().list.filter(p => p.accountId === id).reduce((s, p) => s + p.value, 0);
 
 export const accountsView = {
   title: "Accounts",
@@ -15,7 +18,7 @@ export const accountsView = {
       <button class="btn wide" id="addAcc">+ Add account</button>`;
     for (const [type, label] of ACCOUNT_TYPES) {
       const group = active.filter(a => a.type === type); if (!group.length) continue;
-      const sum = group.reduce((s, a) => s + (bal[a.id] || 0) * rate(a.currency), 0);
+      const sum = group.reduce((s, a) => s + ((bal[a.id] || 0) + sharesWorth(a.id)) * rate(a.currency), 0);
       html += `<div class="grouphead"><span>${esc(label)}</span><span>${esc(fmtAED(sum))}</span></div><div class="card list">`;
       for (const a of group) html += accRow(a, bal[a.id] || 0);
       html += `</div>`;
@@ -33,7 +36,8 @@ function accRow(a, b) {
   const right = owedLike(a.type)
     ? `<b class="${b < 0 ? "out" : ""}">${b < 0 ? esc(fmtMoney(-b, a.currency)) + " owed" : esc(fmtMoney(b, a.currency))}</b>`
     : `<b>${esc(fmtMoney(b, a.currency))}</b>`;
-  const sub = a.currency !== "AED" ? `≈ ${fmtAED(b * rate(a.currency))}` : (a.zakah ? "" : "not counted for Zakah");
+  let sub = a.currency !== "AED" ? `≈ ${fmtAED(b * rate(a.currency))}` : (a.zakah ? "" : "not counted for Zakah");
+  if (a.type === "broker") sub = `cash · plus shares worth ${fmtMoney(sharesWorth(a.id), a.currency, 0)}`;
   return `<button class="accrow" data-acc="${esc(a.id)}"><span><b>${esc(a.name)}</b><small>${esc(sub)}</small></span>${right}</button>`;
 }
 
@@ -53,6 +57,18 @@ export const accountView = {
       <div class="row-btns"><button class="btn" id="addHere">+ Add entry</button><button class="btn sec" id="editAcc">Edit account</button></div>
       <div class="card list" id="al"></div>`;
     const al = $("#al"); al.innerHTML = txnListHTML(list); wireTxnList(al, list);
+    if (a.type === "broker") {
+      const ps = positions().list.filter(p => p.accountId === a.id && p.qty > 0);
+      const worth = ps.reduce((s, p) => s + p.value, 0);
+      const tr = trades().filter(t => t.accountId === a.id);
+      al.insertAdjacentHTML("beforebegin", `<div class="kpis"><div class="kpi"><small>Cash</small><b>${esc(fmtMoney(b, a.currency))}</b></div>
+        <div class="kpi"><small>Shares worth</small><b>${esc(fmtMoney(worth, a.currency, 0))}</b></div></div>
+        <div class="row-btns top0"><button class="btn" id="tradeHere">+ Trade</button><a class="btn sec" href="#/stocks">Profit & loss</a></div>
+        <div class="grouphead"><span>Stock trades</span><span>${tr.length}</span></div><div class="card list" id="trl"></div>
+        <div class="grouphead"><span>Money in and out</span></div>`);
+      const trl = $("#trl"); trl.innerHTML = tradeListHTML(tr, { showBroker: false }); wireTradeList(trl);
+      $("#tradeHere").onclick = () => openTradeForm(null, { accountId: a.id });
+    }
     $("#addHere").onclick = () => openTxnForm(null, { accountId: a.id });
     $("#editAcc").onclick = () => openAccountForm(a);
   }

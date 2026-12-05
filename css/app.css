@@ -111,3 +111,11 @@ details.archived{margin-top:16px}details.archived summary{cursor:pointer;color:v
 
 #toast{position:fixed;left:50%;bottom:96px;transform:translateX(-50%);background:var(--ink);color:var(--bg);padding:10px 16px;border-radius:999px;font-size:13.5px;z-index:70;opacity:0;transition:opacity .2s;pointer-events:none;max-width:90vw;text-align:center}
 #toast.on{opacity:1}
+
+/* stocks */
+.filters.f2{grid-template-columns:1fr 1fr}
+.row-btns.top0{margin:0 0 14px}
+.kv{display:grid;grid-template-columns:1fr auto;gap:8px 12px;font-size:14px}
+.kv span{color:var(--muted)}.kv b{text-align:right;font-variant-numeric:tabular-nums}
+.kv .kvt{color:var(--ink);font-weight:650;border-top:1px solid var(--line);padding-top:8px}
+.kv .kvt+b{border-top:1px solid var(--line);padding-top:8px}

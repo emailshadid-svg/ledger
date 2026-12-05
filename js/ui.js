@@ -53,7 +53,8 @@ export function render() {
   const view = $("#view"); if (!view) return;
   const [name = "home", ...params] = location.hash.replace(/^#\/?/, "").split("/");
   const v = views[name] || views.home;
-  const navKey = MORE.some(m => m[0] === name) ? (matchMedia("(min-width: 900px)").matches ? name : "more") : (name === "account" ? "accounts" : name);
+  const base = { account: "accounts", stock: "stocks" }[name] || name;
+  const navKey = MORE.some(m => m[0] === base) ? (matchMedia("(min-width: 900px)").matches ? base : "more") : base;
   $$("[data-nav]").forEach(a => a.classList.toggle("on", a.dataset.nav === navKey || a.dataset.nav === name));
   $("#title").textContent = v.title || "Ledger";
   const scroll = view.dataset.route === location.hash ? scrollY : 0;

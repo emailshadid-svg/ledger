@@ -81,13 +81,64 @@ export function balances() {
       bal[t.toAccountId] = (bal[t.toAccountId] || 0) + (t.toAmount != null ? +t.toAmount : amt);
     }
   }
+  for (const t of all("trade")) bal[t.accountId] = (bal[t.accountId] || 0) + tradeCash(t);
   for (const k in bal) bal[k] = round2(bal[k]);
   return bal;
 }
 export function netWorth() {
   const bal = balances(); let total = 0;
   for (const a of all("account")) total += (bal[a.id] || 0) * rate(a.currency);
+  for (const p of positions().list) total += p.value * rate(p.currency);
   return total;
+}
+
+// ---- stocks ----
+// A trade is a buy, sell, dividend or fee in one broker account, in that account's currency.
+// Shares are recorded once per stock (symbol, name, latest price) and shared by both brokers.
+export const TRADE_TYPES = [["buy", "Buy"], ["sell", "Sell"], ["dividend", "Dividend"], ["fee", "Fee"]];
+export const stocks = () => all("stock").sort((a, b) => a.symbol.localeCompare(b.symbol));
+export const brokers = () => accounts().filter(a => a.type === "broker");
+export const trades = () => all("trade").sort((a, b) => b.date.localeCompare(a.date) || (b.createdAt || 0) - (a.createdAt || 0));
+export function tradeCash(t) {
+  const q = +t.qty || 0, p = +t.price || 0, f = +t.fee || 0;
+  if (t.type === "buy") return -(q * p + f);
+  if (t.type === "sell") return q * p - f;
+  if (t.type === "dividend") return +t.amount || 0;
+  if (t.type === "fee") return -(+t.amount || 0);
+  return 0;
+}
+
+// Average cost for each broker and stock, fees included, working through trades oldest first.
+// With a year, realized profit, dividends and fees count only that year's trades.
+// Returns { list: one entry per broker + stock, bad: id of a sale of more shares than were held }.
+export function positions({ year = "", list = all("trade") } = {}) {
+  const map = {}; let bad = null;
+  const sorted = [...list].sort((a, b) => a.date.localeCompare(b.date) || (a.createdAt || 0) - (b.createdAt || 0));
+  for (const t of sorted) {
+    const k = t.accountId + "|" + (t.stockId || "");
+    const p = map[k] ||= { accountId: t.accountId, stockId: t.stockId || "", qty: 0, cost: 0, realized: 0, dividends: 0, fees: 0, otherFees: 0 };
+    const inYear = !year || t.date.slice(0, 4) === year;
+    const q = +t.qty || 0, pr = +t.price || 0, f = +t.fee || 0;
+    if (t.type === "buy") { p.qty += q; p.cost += q * pr + f; if (inYear) p.fees += f; }
+    else if (t.type === "sell") {
+      if (q > p.qty + 1e-9) bad ||= t.id;
+      const costSold = p.qty > 0 ? p.cost / p.qty * Math.min(q, p.qty) : 0;
+      if (inYear) { p.realized += q * pr - f - costSold; p.fees += f; }
+      p.cost -= costSold; p.qty -= Math.min(q, p.qty);
+      if (p.qty < 1e-9) { p.qty = 0; p.cost = 0; }
+    }
+    else if (t.type === "dividend") { if (inYear) p.dividends += +t.amount || 0; }
+    else if (t.type === "fee") { if (inYear) { p.fees += +t.amount || 0; p.otherFees += +t.amount || 0; } }
+  }
+  const out = Object.values(map).map(p => {
+    const s = rec(p.stockId), a = rec(p.accountId);
+    const priced = !!s && s.price != null && s.price !== "";
+    const value = priced ? p.qty * +s.price : p.qty > 0 ? p.cost : 0; // unpriced holdings count at cost
+    const unrealized = priced && p.qty > 0 ? value - p.cost : 0;
+    return { ...p, currency: a?.currency || "AED", avg: p.qty > 0 ? p.cost / p.qty : 0, price: priced ? +s.price : null,
+      value, unrealized, total: p.realized + unrealized + p.dividends - p.otherFees };
+  });
+  return { list: out, bad };
 }
 
 // ---- writing ----
@@ -104,7 +155,8 @@ export function remove(id) {
   S.data.records[id] = { id, kind: old.kind, deleted: true, updatedAt: Math.max(Date.now(), (old.updatedAt || 0) + 1), dev: S.deviceId };
   changed();
 }
-export const isUsedAccount = id => all("txn").some(t => t.accountId === id || t.toAccountId === id);
+export const isUsedAccount = id => all("txn").some(t => t.accountId === id || t.toAccountId === id) || all("trade").some(t => t.accountId === id);
+export const isUsedStock = id => all("trade").some(t => t.stockId === id);
 export const isUsedCategory = id => all("txn").some(t => t.categoryId === id) || all("category").some(c => c.parentId === id);
 
 // ---- merging two copies ----
