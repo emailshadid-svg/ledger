@@ -8,6 +8,10 @@ import { actions, VERSION } from "../actions.js";
 
 const STATUS = { idle: "Not synced yet", syncing: "Syncing…", synced: "Synced", offline: "Offline. Changes are saved on this device and will sync later.", reconnect: "Microsoft sign-in has expired. Reconnect to resume syncing.", error: "Problem syncing" };
 
+const statusHTML = () => `${esc(STATUS[sync.status] || sync.status)}${sync.error ? ` <span class="muted">(${esc(sync.error)})</span>` : ""}`;
+// Keep the Sync card current while Settings is open.
+sync.listeners.add(() => { const p = document.getElementById("syncStat"); if (p) p.innerHTML = statusHTML(); });
+
 export const settingsView = {
   title: "Settings",
   render(view) {
@@ -15,7 +19,7 @@ export const settingsView = {
     const last = sync.last ? new Date(sync.last).toLocaleString() : "never on this visit";
     view.innerHTML = `
       <div class="card"><h3>Sync</h3>
-        <p>${esc(STATUS[sync.status] || sync.status)}${sync.error ? ` <span class="muted">(${esc(sync.error)})</span>` : ""}</p>
+        <p id="syncStat">${statusHTML()}</p>
         <p class="muted small">Last synced: ${esc(last)}. ${S.demo ? "Demo mode: data stays in this browser only." : "Your encrypted file is in OneDrive › Apps › Ledger."}</p>
         <div class="row-btns"><button class="btn sec" id="syncNow">Sync now</button>${sync.status === "reconnect" ? `<button class="btn" id="reconn">Reconnect OneDrive</button>` : ""}</div>
       </div>

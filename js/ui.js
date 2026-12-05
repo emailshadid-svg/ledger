@@ -45,6 +45,7 @@ export function mountShell({ routes, add }) {
   $("#sheetWrap").addEventListener("click", e => { if (e.target.id === "sheetWrap") closeSheet(); });
   addEventListener("keydown", e => { if (e.key === "Escape") closeSheet(); });
   addEventListener("hashchange", render);
+  $("#syncChip").onclick = () => { location.hash = "#/settings"; };
   sync.listeners.add(kind => { renderSync(); if (kind === "data" && !sheetOpen()) render(); });
   renderSync();
   render();
