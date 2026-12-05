@@ -107,6 +107,10 @@ function buildPlan(map, wb) {
   for (const def of map.newAccounts || []) mkAcc(def, 0);
   const skip = new Set((map.skipAccounts || []).map(key)), zk = key(map.zakahAccount || "Zakah");
   const yeIgnored = Object.keys(ye).filter(k => !accBy[k] && !skip.has(k) && k !== zk).map(k => ye[k].name);
+  // Optional "Zakah set aside" account: the Excel "Zakah" account works as an envelope. Money moved in is set aside;
+  // money paid out of it to a person or charity is the Zakah payment.
+  const zHold = map.zakahHolding ? mkAcc(map.zakahHolding, ye[zk]?.vals[openY]) : null;
+  if (zHold) { accBy[zk] = zHold; if (ye[zk]) checks.push({ acc: zHold, keys: [zk] }); }
 
   // Categories
   const cats = categories().slice(), createdCats = [];
@@ -129,7 +133,7 @@ function buildPlan(map, wb) {
   const done = new Set(all("txn").map(t => t.imp).filter(Boolean));
   const items = [], review = [], unknownAcc = {}, unknownCat = {}, unknownType = {};
   const n = { rows: 0, early: 0, empty: 0, emptyAmt: 0, skipped: 0, same: 0, negative: 0, cross: 0 };
-  const acct = name => { const k = key(name); if (!k) return null; if (skip.has(k)) return "skip"; if (k === zk) return "zakah"; return accBy[k] || "unknown"; };
+  const acct = name => { const k = key(name); if (!k) return null; if (skip.has(k)) return "skip"; if (k === zk) return zHold || "zakah"; return accBy[k] || "unknown"; };
   const isAcc = a => a && typeof a === "object";
   const bump = (o, k) => { k = String(k ?? "").trim() || "(blank)"; o[k] = (o[k] || 0) + 1; };
 
@@ -145,6 +149,12 @@ function buildPlan(map, wb) {
     const from = acct(r[C.from]), to = acct(r[C.to]);
     const add = t => { t.dup = done.has(t.imp); items.push(t); };
 
+    const transfer = (from, to) => {
+      if (from.id === to.id) { n.same++; return; }
+      const [f, t] = value < 0 ? [to, from] : [from, to], amt = Math.abs(value);
+      if (f.currency !== t.currency) n.cross++;
+      add({ ...base, type: "transfer", amount: amt, accountId: f.id, toAccountId: t.id, toAmount: f.currency !== t.currency ? amt : null, aed: round2(amt * rate(f.currency)) });
+    };
     if (from === "skip" || to === "skip") { n.skipped++; continue; }
     if (map.adjustCategory && key(sub) === key(map.adjustCategory)) {
       if (from === "unknown") bump(unknownAcc, r[C.from]);
@@ -152,6 +162,15 @@ function buildPlan(map, wb) {
       if (!isAcc(from) && !isAcc(to)) continue;
       if (isAcc(from)) add({ ...base, type: "adjust", payee: "Balance adjustment", amount: -value, accountId: from.id, imp: imp + "|a", aed: round2(-value * rate(from.currency)) });
       if (isAcc(to)) add({ ...base, type: "adjust", payee: "Balance adjustment", amount: value, accountId: to.id, imp: imp + "|b", aed: round2(value * rate(to.currency)) });
+      continue;
+    }
+    if (zHold && (type === "zakah" || from === zHold || to === zHold)) {
+      const F = r[C.from] ? from : null, T = r[C.to] ? to : null;
+      if (F === "unknown") bump(unknownAcc, r[C.from]);
+      if (T === "unknown") bump(unknownAcc, r[C.to]);
+      if (isAcc(F) && isAcc(T)) transfer(F, T);
+      else if (isAcc(F) && !T) add({ ...base, type: "expense", amount: value, accountId: F.id, payee: payee || "Zakah", categoryId: zakahCat ? zakahCat.id : null, aed: round2(value * rate(F.currency)) });
+      else if (!F && isAcc(T)) review.push({ ...base, value, acc: T, how: T === zHold ? "in" : "type", choice: T === zHold ? "back" : "pay", dup: done.has(imp), sub });
       continue;
     }
     if (type === "zakah" || from === "zakah" || to === "zakah") {
@@ -171,10 +190,7 @@ function buildPlan(map, wb) {
     }
     if (type === "transfer") {
       if (!isAcc(from) || !isAcc(to)) { if (!isAcc(from)) bump(unknownAcc, r[C.from]); if (!isAcc(to)) bump(unknownAcc, r[C.to]); continue; }
-      if (from.id === to.id) { n.same++; continue; }
-      const [f, t] = value < 0 ? [to, from] : [from, to], amt = Math.abs(value);
-      if (f.currency !== t.currency) n.cross++;
-      add({ ...base, type: "transfer", amount: amt, accountId: f.id, toAccountId: t.id, toAmount: f.currency !== t.currency ? amt : null, aed: round2(amt * rate(f.currency)) });
+      transfer(from, to);
       continue;
     }
     bump(unknownType, r[C.type]);
@@ -227,7 +243,7 @@ function review(view, me) {
   for (const t of fresh) { const y = t.date.slice(0, 4); (byYear[y] ||= { expense: 0, income: 0, transfer: 0, adjust: 0 })[t.type]++; }
   const list = o => Object.entries(o).sort((a, b) => b[1] - a[1]).map(([k, c]) => `<li>${esc(k)} <span class="muted">(${c})</span></li>`).join("");
   const unk = Object.keys(p.unknownAcc).length, unkCat = Object.keys(p.unknownCat).length, unkType = Object.keys(p.unknownType).length;
-  const KIND = { type: 'Type "Zakah"', to: "Moved to Zakah", from: "Moved from Zakah" };
+  const KIND = { type: 'Type "Zakah"', to: "Moved to Zakah", from: "Moved from Zakah", in: "Into Zakah set aside, no account given" };
 
   view.innerHTML = `<a class="back" href="#/settings">‹ Settings</a>
     <div class="note">Nothing is saved yet. Check this summary, then press <b>Import</b> at the bottom.</div>
