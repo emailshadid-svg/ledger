@@ -42,6 +42,7 @@ export const xlimportView = {
         <label>Excel workbook<input type="file" id="xf" accept=".xlsx"></label>
         <label>Import settings file<input type="file" id="mf" accept=".json,application/json"></label>
         <label>Older copy of the workbook (optional)<input type="file" id="of" accept=".xlsx"></label>
+        <label>Import up to year (optional, e.g. 2020)<input type="number" id="uy" min="2014" max="2030" placeholder="all years"></label>
         <p class="hint">If some rows lost their account in the newer workbook, an older copy fills them in from the same rows.</p>
         ${st.err ? `<div class="note">${esc(st.err)}</div>` : ""}
         <div class="row-btns"><button class="btn" id="go">Read the files</button></div>
@@ -65,7 +66,7 @@ export const xlimportView = {
           catch (e) { throw new Error("The older copy can't be read. If it's open in Excel, close it and try again."); }
           if (!oldRows) throw new Error(`The older copy has no sheet called "${sh.transactions}".`);
         }
-        st.plan = buildPlan(map, wb, oldRows); st.step = "review"; st.err = "";
+        st.plan = buildPlan(map, wb, oldRows, +$("#uy").value || null); st.step = "review"; st.err = "";
       } catch (e) { st.err = e.message || String(e); }
       this.render(view);
     };
@@ -73,8 +74,10 @@ export const xlimportView = {
 };
 
 // ---------- work out everything that would be added, without saving ----------
-function buildPlan(map, wb, oldRows = null) {
+function buildPlan(map, wb, oldRows = null, untilYear = null) {
   const sh = map.sheets, start = map.startDate || "2020-01-01", openY = +(map.openingYear || 2019), curYear = +today().slice(0, 4);
+  // Optional: import only up to and including this year (rows of later years are left for a later run).
+  const lastY = Math.min(curYear - 1, untilYear || curYear - 1), endDate = lastY + "-12-31";
 
   // Year-end balances per Excel account name: { key: { name, vals: { year: value } } }
   const ye = {}, yeRows = wb[sh.yearEnds] || [];
@@ -180,6 +183,7 @@ function buildPlan(map, wb, oldRows = null) {
     const date = toISO(r[C.date]), value = round2(num(r[C.value]) || 0);
     if (!date) { n.empty++; if (value) n.emptyAmt++; continue; }
     if (date < start) { n.early++; continue; }
+    if (date > endDate) continue;
     if (!value) { n.empty++; continue; }
     if (oldRows) {
       const t0 = key(r[C.type]), f0 = String(r[C.from] || "").trim(), to0 = String(r[C.to] || "").trim();
@@ -257,7 +261,7 @@ function buildPlan(map, wb, oldRows = null) {
   // Year-end net worth from the year-end sheet. Each currency is converted at Excel's own rate for that year
   // (its AED total divided by the balances in that currency); the total is Excel's Total AED for that year.
   const snaps = [], years = new Set();
-  for (const k in ye) if (accBy[k]) for (const y in ye[k].vals) if (+y < curYear) years.add(+y);
+  for (const k in ye) if (accBy[k]) for (const y in ye[k].vals) if (+y <= lastY) years.add(+y);
   for (const y of [...years].sort()) {
     const list = [];
     for (const [k, row] of Object.entries(ye)) {
@@ -278,7 +282,7 @@ function buildPlan(map, wb, oldRows = null) {
     snaps.push({ id: "snap-" + y + "-12", kind: "snapshot", month: y + "-12", date: y + "-12-31", total, items: shown, estimated: false, source: "excel", takenOn: today() });
   }
 
-  const checkYears = []; for (let y = +start.slice(0, 4); y < curYear; y++) if (checks.some(c => c.keys.some(k => ye[k].vals[y] != null))) checkYears.push(y);
+  const checkYears = []; for (let y = +start.slice(0, 4); y <= lastY; y++) if (checks.some(c => c.keys.some(k => ye[k].vals[y] != null))) checkYears.push(y);
   return { doneImp: done, created, createdCats, items, review, n, unknownAcc, unknownRows, unknownCat, unknownType, ye, checks, checkYears, zh, zKept, snaps, yeIgnored, zakahCat, start, xlTot };
 }
 
