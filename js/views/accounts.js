@@ -17,7 +17,7 @@ export const accountsView = {
   render(view) {
     const bal = balances(), list = accounts();
     const active = list.filter(a => !a.archived), archived = list.filter(a => a.archived);
-    let html = `<div class="kpi big"><small>Net worth</small><b>${esc(fmtAED(netWorth()))}</b><small>all accounts, in AED at your rates</small></div>
+    let html = `<div class="kpi big"><small>Net worth</small><b>${esc(fmtAED(netWorth()))}</b><small>all accounts, in AED at your rates · <a href="#/networth">history ›</a></small></div>
       <button class="btn wide" id="addAcc">+ Add account</button>`;
     for (const [type, label] of ACCOUNT_TYPES) {
       const group = active.filter(a => a.type === type); if (!group.length) continue;

@@ -69,10 +69,11 @@ export const mainCategoryOf = id => { const c = rec(id); return c && c.parentId 
 export const txns = () => all("txn").sort((a, b) => b.date.localeCompare(a.date) || (b.createdAt || 0) - (a.createdAt || 0));
 
 // Balance of every account in its own currency.
-export function balances() {
+export function balances(upTo = "") { // upTo: only entries on or before this date
   const bal = {};
   for (const a of all("account")) bal[a.id] = +a.opening || 0;
   for (const t of all("txn")) {
+    if (upTo && t.date > upTo) continue;
     const amt = +t.amount || 0;
     if (t.type === "expense") bal[t.accountId] = (bal[t.accountId] || 0) - amt;
     else if (t.type === "income") bal[t.accountId] = (bal[t.accountId] || 0) + amt;
@@ -81,7 +82,7 @@ export function balances() {
       bal[t.toAccountId] = (bal[t.toAccountId] || 0) + (t.toAmount != null ? +t.toAmount : amt);
     }
   }
-  for (const t of all("trade")) { const c = cashAccountOf(t); bal[c] = (bal[c] || 0) + tradeCash(t); }
+  for (const t of all("trade")) { if (upTo && t.date > upTo) continue; const c = cashAccountOf(t); bal[c] = (bal[c] || 0) + tradeCash(t); }
   for (const k in bal) bal[k] = round2(bal[k]);
   return bal;
 }
