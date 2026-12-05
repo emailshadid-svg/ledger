@@ -201,3 +201,16 @@ export function spending(from, to) {
   }
   return out;
 }
+
+// ---- start fresh ----
+// Deletes everything except settings and categories (deletions sync to every device).
+export const FRESH_KINDS = ["account", "txn", "trade", "stock", "budget", "recurring", "zakah", "snapshot", "importProfile"];
+export function startFresh() {
+  let n = 0; const now = Date.now();
+  for (const [id, r] of Object.entries(S.data.records)) {
+    if (r.deleted || !FRESH_KINDS.includes(r.kind)) continue;
+    S.data.records[id] = { id, kind: r.kind, deleted: true, updatedAt: Math.max(now, (r.updatedAt || 0) + 1), dev: S.deviceId };
+    n++;
+  }
+  changed(); return n;
+}

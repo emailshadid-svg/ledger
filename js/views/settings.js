@@ -1,6 +1,6 @@
 // Settings: sync, currencies, categories, security, this device.
 import { $, esc, toast, round2 } from "../util.js";
-import { S, settings, put, remove, categoryTree, categories, isUsedCategory, rec } from "../data.js";
+import { S, settings, put, remove, categoryTree, categories, isUsedCategory, rec, startFresh, FRESH_KINDS } from "../data.js";
 import { sync, syncNow, saveLocal, forgetDevice } from "../session.js";
 import { rewrapPassword, rewrapRecovery, newRecoveryKey } from "../crypto.js";
 import { openSheet, closeSheet, confirmSheet } from "../ui.js";
@@ -34,6 +34,9 @@ export const settingsView = {
       <div class="card"><h3>This device</h3>
         <p class="muted small">Removes the locked copy from this device only. Your data stays safe in OneDrive; sign in again to get it back.</p>
         <button class="btn danger-ghost" id="forget">Remove data from this device</button></div>
+      <div class="card"><h3>Start fresh</h3>
+        <p class="muted small">Deletes all accounts, entries, stocks, budgets, recurring payments, Zakah records and net worth snapshots, on all your devices. Keeps your password, recovery key, categories, exchange rates and nisab.</p>
+        <button class="btn danger-ghost" id="fresh">Delete all my data and start fresh</button></div>
       <p class="muted small center">Ledger ${VERSION}${S.demo ? " · demo mode" : ""}</p>`;
     $("#syncNow").onclick = () => { syncNow(); toast("Syncing…"); };
     if ($("#reconn")) $("#reconn").onclick = () => actions.reconnect();
@@ -54,6 +57,17 @@ export const settingsView = {
     };
     $("#chpw").onclick = changePassword;
     $("#newrk").onclick = newRecovery;
+    $("#fresh").onclick = () => {
+      const n = Object.values(S.data.records).filter(r => !r.deleted && FRESH_KINDS.includes(r.kind)).length;
+      const s = openSheet(`<h2>Delete all your data?</h2>
+        <p>This deletes <b>${n}</b> records (accounts, entries, stocks, budgets and so on) on <b>all your devices</b>. It can't be undone from inside Ledger.</p>
+        <p class="muted small">Your password, recovery key, categories, exchange rates and nisab are kept.</p>
+        <label>Type DELETE to confirm<input id="frc" autocomplete="off" autocapitalize="characters"></label>
+        <div class="row-btns"><button class="btn danger" id="frok" disabled>Delete everything</button><button class="btn sec" id="frx">Cancel</button></div>`);
+      $("#frc").oninput = e => { $("#frok").disabled = e.target.value.trim().toUpperCase() !== "DELETE"; };
+      $("#frx").onclick = closeSheet;
+      $("#frok").onclick = () => { const k = startFresh(); closeSheet(); toast(`Deleted ${k} records. Ledger is empty and ready.`); location.hash = "#/accounts"; };
+    };
     $("#forget").onclick = async () => {
       if (await confirmSheet("Remove data from this device?", "The copy on this device is deleted. Your OneDrive copy is not touched.", "Remove")) {
         await forgetDevice(); location.reload();
