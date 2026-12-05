@@ -34,7 +34,9 @@ export async function getAccessToken() {
     if (box) { const t = await decryptJSON(S.dk, box); tokens.refresh = t.refresh; tokens.rtExp = t.rtExp; }
   }
   if (!tokens.refresh || tokens.rtExp < Date.now()) throw new AuthNeeded();
-  const nt = await auth.refresh(tokens.refresh, tokens.rtExp);
+  let nt;
+  try { nt = await auth.refresh(tokens.refresh, tokens.rtExp); }
+  catch (e) { throw new Error("Couldn't reach Microsoft sign-in (" + (e.message || e) + ")"); }
   if (!nt) { tokens.refresh = null; throw new AuthNeeded(); }
   Object.assign(tokens, nt); await saveTokens();
   return tokens.access;

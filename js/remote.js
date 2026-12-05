@@ -8,7 +8,9 @@ export class OneDriveRemote {
   constructor(getToken) { this.getToken = getToken; }
   async req(url, opt = {}) {
     const token = await this.getToken();
-    const r = await fetch(url, { ...opt, headers: { ...(opt.headers || {}), Authorization: "Bearer " + token } });
+    let r;
+    try { r = await fetch(url, { ...opt, headers: { ...(opt.headers || {}), Authorization: "Bearer " + token } }); }
+    catch { throw new Error("Couldn't reach OneDrive (" + (opt.method || "GET") + ")"); }
     if (r.status === 401) throw new AuthNeeded();
     return r;
   }
@@ -18,7 +20,9 @@ export class OneDriveRemote {
     if (m.status === 404) return { exists: false };
     if (!m.ok) throw new Error("OneDrive read failed (" + m.status + ")");
     const meta = await m.json();
-    const c = await fetch(meta["@microsoft.graph.downloadUrl"], { cache: "no-store" });
+    let c;
+    try { c = await fetch(meta["@microsoft.graph.downloadUrl"], { cache: "no-store" }); }
+    catch { throw new Error("Couldn't download from " + new URL(meta["@microsoft.graph.downloadUrl"]).hostname); }
     if (!c.ok) throw new Error("OneDrive download failed (" + c.status + ")");
     return { exists: true, eTag: meta.eTag, text: await c.text() };
   }
