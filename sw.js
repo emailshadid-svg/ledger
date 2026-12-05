@@ -1,5 +1,5 @@
 // Offline support: keeps the app's own files on the device. Never touches your data or Microsoft requests.
-const VERSION = "ledger-0.4.1";
+const VERSION = "ledger-0.4.2";
 const FILES = [
   "./", "index.html", "manifest.webmanifest", "css/app.css",
   "js/main.js", "js/actions.js", "js/util.js", "js/crypto.js", "js/idb.js", "js/auth.js", "js/remote.js",
@@ -9,7 +9,7 @@ const FILES = [
 ];
 
 self.addEventListener("install", e => {
-  e.waitUntil(caches.open(VERSION).then(c => c.addAll(FILES)).then(() => self.skipWaiting()));
+  e.waitUntil(caches.open(VERSION).then(c => c.addAll(FILES.map(f => new Request(f, { cache: "reload" })))).then(() => self.skipWaiting()));
 });
 self.addEventListener("activate", e => {
   e.waitUntil(caches.keys().then(keys => Promise.all(keys.filter(k => k !== VERSION).map(k => caches.delete(k)))).then(() => self.clients.claim()));

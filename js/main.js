@@ -34,7 +34,15 @@ async function boot() {
   S.demo = new URLSearchParams(location.search).has("demo");
   idb.init(S.demo ? "ledger-demo" : "ledger");
   S.deviceId = (await idb.get("deviceId")) || (await (async () => { const id = uid(); await idb.set("deviceId", id); return id; })());
-  if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js").catch(() => {});
+  if ("serviceWorker" in navigator) {
+    navigator.serviceWorker.register("sw.js", { updateViaCache: "none" }).then(r => r.update()).catch(() => {});
+    // A new version took over: reload now if locked, otherwise as soon as the app locks.
+    const hadController = !!navigator.serviceWorker.controller;
+    navigator.serviceWorker.addEventListener("controllerchange", () => {
+      if (!hadController) return;
+      if (!S.dk) location.reload(); else { updateReady = true; toast("A new version is ready. It loads next time Ledger locks."); }
+    });
+  }
   session.initRemote();
 
   const r = S.demo ? null : await auth.handleRedirect().catch(e => ({ error: e.message }));
@@ -176,7 +184,7 @@ function unlockScreen(vault, { first }) {
   draw();
 }
 
-let renderSoon = null;
+let renderSoon = null, updateReady = false;
 async function enterApp(dk, header, data) {
   await session.begin(dk, header, data);
   document.body.className = "app";
@@ -203,16 +211,17 @@ document.addEventListener("visibilitychange", () => {
   else if (S.dk && hiddenAt && Date.now() - hiddenAt > AUTO_LOCK_MS) lock();
 });
 
-async function lock() {
+async function lock({ reload = true } = {}) {
   if (!S.dk) return;
   clearInterval(lockTimer);
   try { await session.saveLocal(); } catch {}
   session.end(); unsubRender?.(); closeSheet();
+  if (updateReady && reload) return location.reload(); // load the new version while locked
   const vault = await idb.get("vault");
   lockScreen(vault);
 }
-actions.lock = lock;
-actions.reconnect = async () => { await lock(); auth.startSignIn(); };
+actions.lock = () => lock();
+actions.reconnect = async () => { await lock({ reload: false }); auth.startSignIn(); };
 
 boot().catch(e => {
   console.error(e);
