@@ -135,7 +135,11 @@ function buildPlan(map, wb) {
   const n = { rows: 0, early: 0, empty: 0, emptyAmt: 0, skipped: 0, same: 0, negative: 0, cross: 0 };
   const acct = name => { const k = key(name); if (!k) return null; if (skip.has(k)) return "skip"; if (k === zk) return zHold || "zakah"; return accBy[k] || "unknown"; };
   const isAcc = a => a && typeof a === "object";
-  const bump = (o, k) => { k = String(k ?? "").trim() || "(blank)"; o[k] = (o[k] || 0) + 1; };
+  const unknownRows = {}; let cur = null; // the rows behind each unknown account name, shown on request
+  const bump = (o, k) => {
+    k = String(k ?? "").trim() || "(blank)"; o[k] = (o[k] || 0) + 1;
+    if (o === unknownAcc && cur) { const l = (unknownRows[k] ||= []); if (l[l.length - 1] !== cur) l.push(cur); }
+  };
 
   for (const r of rows.slice(1)) {
     n.rows++;
@@ -147,6 +151,7 @@ function buildPlan(map, wb) {
     const note = [r[C.comment], r[C.loan] ? "For: " + String(r[C.loan]).trim() : ""].filter(Boolean).join(" · ");
     const imp = "xl|" + r.r, base = { kind: "txn", date, payee, note, imp, toAccountId: null, toAmount: null, categoryId: null };
     const from = acct(r[C.from]), to = acct(r[C.to]);
+    cur = { row: r.r, date, type: r[C.type], from: r[C.from], to: r[C.to], sub, payee, loan: r[C.loan], value };
     const add = t => { t.dup = done.has(t.imp); items.push(t); };
 
     const transfer = (from, to) => {
@@ -224,7 +229,7 @@ function buildPlan(map, wb) {
   }
 
   const checkYears = []; for (let y = +start.slice(0, 4); y < curYear; y++) if (checks.some(c => c.keys.some(k => ye[k].vals[y] != null))) checkYears.push(y);
-  return { created, createdCats, items, review, n, unknownAcc, unknownCat, unknownType, ye, checks, checkYears, zh, zKept, snaps, yeIgnored, zakahCat, start };
+  return { created, createdCats, items, review, n, unknownAcc, unknownRows, unknownCat, unknownType, ye, checks, checkYears, zh, zKept, snaps, yeIgnored, zakahCat, start };
 }
 
 // The entries a Zakah review row turns into, with the user's current choice.
@@ -272,7 +277,7 @@ function review(view, me) {
       ${n.negative ? `<p class="small muted">${n.negative} expense/income rows have a negative amount (refunds); they're kept as they are.</p>` : ""}
       ${n.cross ? `<p class="small muted">${n.cross} transfers are between different currencies; the same amount is used on both sides, as in Excel.</p>` : ""}
     </div>
-    ${unk ? `<div class="card"><h3 class="warnc">Accounts not in your settings file</h3><p class="small">Rows using these names are left out. Add them to ledger-import-map.json and read the files again, or ignore them.</p><ul class="small">${list(p.unknownAcc)}</ul></div>` : ""}
+    ${unk ? `<div class="card"><h3 class="warnc">Accounts not in your settings file</h3><p class="small">Rows using these names are left out. Add them to ledger-import-map.json and read the files again, or ignore them.</p>${Object.entries(p.unknownAcc).sort((a, b) => b[1] - a[1]).map(([k, c]) => `<details><summary class="small">${esc(k)} <span class="muted">(${c}) · show rows</span></summary><div class="hscroll"><table class="chk"><tr><th>Row</th><th>Date</th><th>Type</th><th>From</th><th>To</th><th>Expenses/Income</th><th>Beneficiary</th><th>Loan ben.</th><th>Value</th></tr>${(p.unknownRows[k] || []).map(x => `<tr><td>${x.row}</td><td>${esc(x.date)}</td><td>${esc(x.type)}</td><td>${esc(x.from)}</td><td>${esc(x.to)}</td><td>${esc(x.sub)}</td><td>${esc(x.payee)}</td><td>${esc(x.loan)}</td><td>${esc(fmtNum(x.value, 2))}</td></tr>`).join("")}</table></div></details>`).join("")}</div>` : ""}
     ${unkCat ? `<div class="card"><h3>Categories not found</h3><p class="small muted">These rows are imported without a category; you can set it later.</p><ul class="small">${list(p.unknownCat)}</ul></div>` : ""}
     ${unkType ? `<div class="card"><h3 class="warnc">Unknown types</h3><p class="small">Rows with these types are left out.</p><ul class="small">${list(p.unknownType)}</ul></div>` : ""}
     ${p.yeIgnored.length ? `<p class="small muted">Not used from Start-Close Year: ${esc(p.yeIgnored.join(", "))}.</p>` : ""}
