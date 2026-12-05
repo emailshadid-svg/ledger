@@ -18,13 +18,14 @@ import { zakahView } from "./views/zakah.js";
 import { reportsView } from "./views/reports.js";
 import { recurringView } from "./views/recurring.js";
 import { networthView, ensureSnapshots } from "./views/networth.js";
+import { importView } from "./views/import.js";
 
 const AUTO_LOCK_MS = 5 * 60e3;
 const routes = {
   home: homeView, txns: txnsView, accounts: accountsView, account: accountView, more: moreView,
   settings: settingsView, categories: categoriesView,
   stocks: stocksView, stock: stockView,
-  budgets: budgetsView, recurring: recurringView, networth: networthView, loans: loansView, reports: reportsView, zakah: zakahView
+  budgets: budgetsView, recurring: recurringView, networth: networthView, import: importView, loans: loansView, reports: reportsView, zakah: zakahView
 };
 
 // ---------- full-screen panels (before the app is unlocked) ----------

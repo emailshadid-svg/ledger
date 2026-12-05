@@ -162,3 +162,9 @@ details.archived{margin-top:16px}details.archived summary{cursor:pointer;color:v
 .nwchart .axis{stroke:var(--line);vector-effect:non-scaling-stroke}.nwchart .dot{fill:var(--accent2);stroke:var(--card);stroke-width:2;vector-effect:non-scaling-stroke}
 .nwchart .hit{fill:transparent;cursor:pointer}
 .nwlabels{position:relative;height:16px;font-size:10px;color:var(--muted)}.nwlabels span{position:absolute;transform:translateX(-50%);white-space:nowrap}
+
+/* import */
+.irow{display:flex;gap:10px;padding:10px 16px;border-bottom:1px solid var(--line)}.irow.dup{opacity:.6}
+.ichk input{width:20px;height:20px;min-height:0;margin-top:2px}
+.imain{flex:1;min-width:0}.imain .barlab span{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.imain select{margin-top:6px;min-height:36px;padding:6px 10px;font-size:13.5px}

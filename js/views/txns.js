@@ -46,6 +46,7 @@ export const txnsView = {
     const all = txns();
     const months = [...new Set(all.map(t => monthKey(t.date)))].sort().reverse();
     view.innerHTML = `
+      <div class="row-btns top0"><a class="btn sec small" href="#/import">Import statement (CSV / Excel)</a></div>
       <div class="filters">
         <input type="search" id="fq" placeholder="Search payee, note, category…" value="${esc(filters.q)}">
         <select id="fm"><option value="">All months</option>${months.map(m => `<option value="${m}" ${filters.month === m ? "selected" : ""}>${monthLabel(m)}</option>`).join("")}</select>
