@@ -89,6 +89,17 @@ function buildPlan(map, wb, oldRows = null) {
     }
   }
 
+  // Excel's own AED totals per year (the block under the accounts: AED, US $ To AED, JOR JD To AED, Total AED).
+  // They are used so each year-end total matches the Excel summary.
+  const xlTot = {}, totName = { "aed": "AED", "us $ to aed": "USD", "jor jd to aed": "JOD", "total aed": "TOTAL" };
+  const colsT = {};
+  if (yeRows.length) yeRows[0].forEach((h, i) => { if (/^\d{4}$/.test(String(h).trim())) colsT[i] = +String(h).trim(); });
+  for (const r of yeRows) {
+    const n = totName[String(r[0] ?? "").trim().toLowerCase()]; if (!n) continue;
+    xlTot[n] = {};
+    for (const i in colsT) { const v = num(r[i]); if (v != null) xlTot[n][colsT[i]] = round2(v); }
+  }
+
   // Accounts: reuse one with the same name, otherwise create it with the opening balance from the year before the start.
   const existing = accounts(), created = [];
   const mkAcc = (def, opening) => {
@@ -243,7 +254,8 @@ function buildPlan(map, wb, oldRows = null) {
     zh.push({ ...(ex || {}), id: ex?.id || "zakah-xl-" + hijri, kind: "zakah", hijri, date, due: round2(due), total: null, nisab: null, items: [], source: "excel", year: y });
   }
 
-  // Year-end net worth from the year-end sheet (values at today's exchange rates).
+  // Year-end net worth from the year-end sheet. Each currency is converted at Excel's own rate for that year
+  // (its AED total divided by the balances in that currency); the total is Excel's Total AED for that year.
   const snaps = [], years = new Set();
   for (const k in ye) if (accBy[k]) for (const y in ye[k].vals) if (+y < curYear) years.add(+y);
   for (const y of [...years].sort()) {
@@ -253,10 +265,17 @@ function buildPlan(map, wb, oldRows = null) {
       const it = list.find(i => i.id === a.id);
       if (it) it.value = round2(it.value + v); else list.push({ id: a.id, name: a.name, type: a.type, currency: a.currency, value: v });
     }
-    list.forEach(i => i.aed = round2(i.value * rate(i.currency)));
+    const nat = {};
+    list.forEach(i => nat[i.currency] = (nat[i.currency] || 0) + i.value);
+    list.forEach(i => {
+      const t = xlTot[i.currency]?.[y], r = t != null && Math.abs(nat[i.currency]) >= 0.005 ? t / nat[i.currency] : rate(i.currency);
+      i.aed = round2(i.value * r);
+    });
     const shown = list.filter(i => Math.abs(i.aed) >= 0.01); if (!shown.length) continue;
     const ex = rec("snap-" + y + "-12"); if (ex && !ex.estimated && ex.source !== "excel") continue;
-    snaps.push({ id: "snap-" + y + "-12", kind: "snapshot", month: y + "-12", date: y + "-12-31", total: round2(shown.reduce((s, i) => s + i.aed, 0)), items: shown, estimated: false, source: "excel", takenOn: today() });
+    const xt = xlTot.TOTAL?.[y];
+    const total = xt != null ? xt : round2(shown.reduce((s, i) => s + i.aed, 0));
+    snaps.push({ id: "snap-" + y + "-12", kind: "snapshot", month: y + "-12", date: y + "-12-31", total, items: shown, estimated: false, source: "excel", takenOn: today() });
   }
 
   const checkYears = []; for (let y = +start.slice(0, 4); y < curYear; y++) if (checks.some(c => c.keys.some(k => ye[k].vals[y] != null))) checkYears.push(y);
