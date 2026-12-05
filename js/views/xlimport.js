@@ -229,7 +229,7 @@ function buildPlan(map, wb) {
   }
 
   const checkYears = []; for (let y = +start.slice(0, 4); y < curYear; y++) if (checks.some(c => c.keys.some(k => ye[k].vals[y] != null))) checkYears.push(y);
-  return { created, createdCats, items, review, n, unknownAcc, unknownRows, unknownCat, unknownType, ye, checks, checkYears, zh, zKept, snaps, yeIgnored, zakahCat, start };
+  return { doneImp: done, created, createdCats, items, review, n, unknownAcc, unknownRows, unknownCat, unknownType, ye, checks, checkYears, zh, zKept, snaps, yeIgnored, zakahCat, start };
 }
 
 // The entries a Zakah review row turns into, with the user's current choice.
@@ -292,9 +292,12 @@ function review(view, me) {
       ${Object.entries(byYear).sort().map(([y, c]) => `<tr><td>${y}</td><td>${c.expense}</td><td>${c.income}</td><td>${c.transfer}</td><td>${c.adjust}</td></tr>`).join("")}</table></div></details>` : ""}
     <div class="row-btns"><button class="btn" id="imp">Import</button><button class="btn sec" id="cancel">Cancel</button></div>`;
 
+  // Year-end check. Where an account (other than a broker) doesn't match Excel at a year-end, a balance adjustment
+  // on 31 December closes the gap, as "Balance Closing" did in Excel. Brokers are left to the stocks import.
+  let closing = [];
   const drawCheck = () => {
-    const bal = {};
-    for (const c of p.checks) bal[c.acc.id] = +c.acc.opening || 0;
+    const bal = {}, fix = {};
+    for (const c of p.checks) { bal[c.acc.id] = +c.acc.opening || 0; fix[c.acc.id] = 0; }
     const entries = [...p.items, ...p.review.map(z => reviewEntry(z, p.zakahCat)).filter(Boolean)].sort((a, b) => a.date.localeCompare(b.date));
     const at = {}; let i = 0;
     for (const y of p.checkYears) {
@@ -302,16 +305,25 @@ function review(view, me) {
       while (i < entries.length && entries[i].date <= end) effect(entries[i++], bal);
       at[y] = { ...bal };
     }
+    closing = [];
     let ok = 0, total = 0;
     const rows = p.checks.map(c => `<tr><td>${esc(c.acc.name)}</td>${p.checkYears.map(y => {
       const ex = c.keys.reduce((s, k) => p.ye[k].vals[y] != null ? (s ?? 0) + p.ye[k].vals[y] : s, null);
       if (ex == null) return `<td class="muted">–</td>`;
       total++;
-      const d = round2((at[y][c.acc.id] || 0) - ex);
-      if (Math.abs(d) < 1) { ok++; return `<td class="in">✓</td>`; }
-      return `<td class="out" title="Ledger ${esc(fmtNum(at[y][c.acc.id] || 0, 2))} · Excel ${esc(fmtNum(ex, 2))}">${d > 0 ? "+" : "−"}${esc(fmtNum(Math.abs(d), 0))}</td>`;
+      const led = (at[y][c.acc.id] || 0) + fix[c.acc.id], d = round2(led - ex);
+      if (Math.abs(d) < 0.01) { ok++; return `<td class="in">✓</td>`; }
+      const tip = `Ledger ${fmtNum(led, 2)} · Excel ${fmtNum(ex, 2)}`;
+      if (c.acc.type === "broker") return `<td class="out" title="${esc(tip)} · left for the stocks import">${d > 0 ? "+" : "−"}${esc(fmtNum(Math.abs(d), 0))}</td>`;
+      fix[c.acc.id] = round2(fix[c.acc.id] - d);
+      closing.push({ kind: "txn", type: "adjust", date: y + "-12-31", payee: "Balance adjustment", note: "Year-end closing to match the old Excel",
+        amount: -d, accountId: c.acc.id, toAccountId: null, toAmount: null, categoryId: null, aed: round2(-d * rate(c.acc.currency)),
+        imp: "xlclose|" + c.acc.id + "|" + y, dup: p.doneImp.has("xlclose|" + c.acc.id + "|" + y) });
+      return `<td class="warnc" title="${esc(tip)} · adjusted by ${esc(fmtNum(-d, 2))}">${d > 0 ? "+" : "−"}${esc(fmtNum(Math.abs(d), 0))} adj.</td>`;
     }).join("")}</tr>`).join("");
-    $("#chk").innerHTML = p.checkYears.length ? `<p class="small">${ok} of ${total} year-end balances match Excel. A number is how far Ledger's balance is from Excel's (in the account's currency); tap or hover it for both values.</p>
+    const nAdj = closing.filter(t => !t.dup).length;
+    $("#chk").innerHTML = p.checkYears.length ? `<p class="small">${ok} of ${total} year-end balances match Excel. A number is that year's own gap between Ledger and Excel (in the account's currency, after any earlier adjustments); tap or hover it for both values.</p>
+      ${closing.length ? `<p class="small"><b class="warnc">adj.</b> = a balance adjustment on 31 December makes that year-end match Excel exactly (${nAdj} to add). Broker accounts aren't adjusted; their shares come in with the stocks import.</p>` : ""}
       <div class="hscroll"><table class="chk"><tr><th>Account</th>${p.checkYears.map(y => `<th>${y}</th>`).join("")}</tr>${rows}</table></div>` : `<p class="small muted">No year-end balances to compare.</p>`;
   };
   drawCheck();
@@ -322,6 +334,7 @@ function review(view, me) {
     const strip = ({ dup, ...t }) => t;
     const recs = [...p.created, ...p.createdCats, ...fresh.map(strip),
       ...p.review.filter(z => !z.dup).map(z => reviewEntry(z, p.zakahCat)).filter(Boolean).map(strip),
+      ...closing.filter(t => !t.dup).map(strip),
       ...p.zh.map(({ year, ...z }) => ({ ...z, note: `From the Zakah History sheet (${year})` })), ...p.snaps];
     $("#imp").disabled = true; $("#imp").textContent = "Importing…";
     putMany(recs);
