@@ -41,6 +41,8 @@ export const xlimportView = {
         <p class="muted small">Choose your Excel workbook (.xlsx) and your import settings file (ledger-import-map.json). Both are read on this device only and nothing is uploaded. Nothing is saved until you've checked the summary and pressed Import.</p>
         <label>Excel workbook<input type="file" id="xf" accept=".xlsx"></label>
         <label>Import settings file<input type="file" id="mf" accept=".json,application/json"></label>
+        <label>Older copy of the workbook (optional)<input type="file" id="of" accept=".xlsx"></label>
+        <p class="hint">If some rows lost their account in the newer workbook, an older copy fills them in from the same rows.</p>
         ${st.err ? `<div class="note">${esc(st.err)}</div>` : ""}
         <div class="row-btns"><button class="btn" id="go">Read the files</button></div>
       </div>`;
@@ -57,7 +59,13 @@ export const xlimportView = {
         try { wb = await parseWorkbook(await xf.arrayBuffer(), [sh.transactions, sh.yearEnds, sh.zakahHistory]); }
         catch (e) { throw new Error("The workbook can't be read. If it's open in Excel, close it and try again. (" + (e.message || e) + ")"); }
         if (!wb[sh.transactions]) throw new Error(`There's no sheet called "${sh.transactions}" in this workbook.`);
-        st.plan = buildPlan(map, wb); st.step = "review"; st.err = "";
+        let oldRows = null; const of = $("#of").files[0];
+        if (of) {
+          try { oldRows = (await parseWorkbook(await of.arrayBuffer(), [sh.transactions]))[sh.transactions]; }
+          catch (e) { throw new Error("The older copy can't be read. If it's open in Excel, close it and try again."); }
+          if (!oldRows) throw new Error(`The older copy has no sheet called "${sh.transactions}".`);
+        }
+        st.plan = buildPlan(map, wb, oldRows); st.step = "review"; st.err = "";
       } catch (e) { st.err = e.message || String(e); }
       this.render(view);
     };
@@ -65,7 +73,7 @@ export const xlimportView = {
 };
 
 // ---------- work out everything that would be added, without saving ----------
-function buildPlan(map, wb) {
+function buildPlan(map, wb, oldRows = null) {
   const sh = map.sheets, start = map.startDate || "2020-01-01", openY = +(map.openingYear || 2019), curYear = +today().slice(0, 4);
 
   // Year-end balances per Excel account name: { key: { name, vals: { year: value } } }
@@ -132,7 +140,22 @@ function buildPlan(map, wb) {
     from: col("from account", 7), to: col("to account", 8), loan: col("loan beneficiary", 9), comment: col("comment", 11) };
   const done = new Set(all("txn").map(t => t.imp).filter(Boolean));
   const items = [], review = [], unknownAcc = {}, unknownCat = {}, unknownType = {};
-  const n = { rows: 0, early: 0, empty: 0, emptyAmt: 0, skipped: 0, same: 0, negative: 0, cross: 0 };
+  const n = { rows: 0, early: 0, empty: 0, emptyAmt: 0, skipped: 0, same: 0, negative: 0, cross: 0, filled: 0 };
+  // Optional older copy of the workbook: an empty account (or type) is filled from the same row there
+  // (same date, value and beneficiary, and type when there is one).
+  const oldIdx = new Map(), oldIdx2 = new Map();
+  if (oldRows) {
+    const oh = (oldRows[0] || []).map(key), oc = (nm, d) => { const i = oh.indexOf(nm); return i >= 0 ? i : d; };
+    const O = { date: oc("date", 0), payee: oc("beneficiary", 4), value: oc("value", 5), type: oc("type", 6), from: oc("from account", 7), to: oc("to account", 8) };
+    const push = (m, k, e) => { if (!m.has(k)) m.set(k, []); m.get(k).push(e); };
+    for (const r of oldRows.slice(1)) {
+      const d = toISO(r[O.date]), v = round2(num(r[O.value]) || 0); if (!d || !v) continue;
+      const e = { type: String(r[O.type] || "").trim(), from: String(r[O.from] || "").trim(), to: String(r[O.to] || "").trim() };
+      const k2 = d + "|" + v + "|" + key(r[O.payee]);
+      push(oldIdx, k2 + "|" + key(e.type), e); push(oldIdx2, k2, e);
+    }
+  }
+  const needs = (t, f, to) => t === "expense" || t === "income" ? !f && !to : t === "transfer" ? !f || !to : !t;
   const acct = name => { const k = key(name); if (!k) return null; if (skip.has(k)) return "skip"; if (k === zk) return zHold || "zakah"; return accBy[k] || "unknown"; };
   const isAcc = a => a && typeof a === "object";
   const unknownRows = {}; let cur = null; // the rows behind each unknown account name, shown on request
@@ -147,6 +170,14 @@ function buildPlan(map, wb) {
     if (!date) { n.empty++; if (value) n.emptyAmt++; continue; }
     if (date < start) { n.early++; continue; }
     if (!value) { n.empty++; continue; }
+    if (oldRows) {
+      const t0 = key(r[C.type]), f0 = String(r[C.from] || "").trim(), to0 = String(r[C.to] || "").trim();
+      if (needs(t0, f0, to0)) {
+        const k2 = date + "|" + value + "|" + key(r[C.payee]);
+        const e = (t0 ? oldIdx.get(k2 + "|" + t0) : oldIdx2.get(k2))?.find(x => x.type && !needs(key(x.type), x.from, x.to));
+        if (e) { if (!t0) r[C.type] = e.type; if (!f0) r[C.from] = e.from; if (!to0) r[C.to] = e.to; n.filled++; }
+      }
+    }
     const type = key(r[C.type]), sub = String(r[C.sub] || "").trim(), payee = String(r[C.payee] || "").trim();
     const note = [r[C.comment], r[C.loan] ? "For: " + String(r[C.loan]).trim() : ""].filter(Boolean).join(" · ");
     const imp = "xl|" + r.r, base = { kind: "txn", date, payee, note, imp, toAccountId: null, toAmount: null, categoryId: null };
@@ -267,6 +298,7 @@ function review(view, me) {
     <div class="card"><h3>Rows left out</h3>
       <div class="kv">
         <span>Rows read</span><b>${fmtNum(n.rows)}</b>
+        ${n.filled ? `<span>Missing accounts filled in from the older copy</span><b>${fmtNum(n.filled)}</b>` : ""}
         <span>Before ${esc(p.start.slice(0, 4))} (covered by the opening balances)</span><b>${fmtNum(n.early)}</b>
         <span>Empty rows</span><b>${fmtNum(n.empty)}</b>
         ${n.emptyAmt ? `<span class="warnc">Rows with an amount but no date</span><b class="warnc">${n.emptyAmt}</b>` : ""}
