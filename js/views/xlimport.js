@@ -302,17 +302,13 @@ function buildPlan(map, wb, oldRows = null, untilYear = null) {
       const it = list.find(i => i.id === a.id);
       if (it) it.value = round2(it.value + v); else list.push({ id: a.id, name: a.name, type: a.type, currency: a.currency, value: v });
     }
-    const nat = {};
-    list.forEach(i => nat[i.currency] = (nat[i.currency] || 0) + i.value);
-    list.forEach(i => {
-      const t = xlTot[i.currency]?.[y], r = t != null && Math.abs(nat[i.currency]) >= 0.005 ? t / nat[i.currency] : rate(i.currency);
-      i.aed = round2(i.value * r);
-    });
+    // Each account converted at the rate in Settings (AED as it is). Excel's own conversion rows are not used,
+    // because they imply rates that are not real (for example about 4.7 AED per dollar in 2014).
+    list.forEach(i => i.aed = round2(i.value * rate(i.currency)));
     const shown = list.filter(i => Math.abs(i.aed) >= 0.01); if (!shown.length) continue;
     // Keep a year-end the app made itself; replace one that came from an Excel file or a closing form (so re-reading works).
     const ex = rec("snap-" + y + "-12"); if (ex && !ex.estimated && ex.source !== "excel" && ex.source !== "closing") continue;
-    const xt = xlTot.TOTAL?.[y];
-    const total = xt != null ? xt : round2(shown.reduce((s, i) => s + i.aed, 0));
+    const total = round2(shown.reduce((s, i) => s + i.aed, 0));
     snaps.push({ id: "snap-" + y + "-12", kind: "snapshot", month: y + "-12", date: y + "-12-31", total, items: shown, estimated: false, source: "excel", takenOn: today() });
   }
 
