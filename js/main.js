@@ -15,13 +15,14 @@ import { stocksView, stockView } from "./views/stocks.js";
 import { budgetsView } from "./views/budgets.js";
 import { loansView } from "./views/loans.js";
 import { zakahView } from "./views/zakah.js";
+import { reportsView } from "./views/reports.js";
 
 const AUTO_LOCK_MS = 5 * 60e3;
 const routes = {
   home: homeView, txns: txnsView, accounts: accountsView, account: accountView, more: moreView,
   settings: settingsView, categories: categoriesView,
   stocks: stocksView, stock: stockView,
-  budgets: budgetsView, loans: loansView, reports: soon("Reports"), zakah: zakahView
+  budgets: budgetsView, loans: loansView, reports: reportsView, zakah: zakahView
 };
 
 // ---------- full-screen panels (before the app is unlocked) ----------
