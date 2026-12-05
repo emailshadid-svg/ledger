@@ -49,13 +49,15 @@ export const xlimportView = {
       </div>
       <div class="card"><h3>Closing balances 2014–2025</h3>
         <p class="muted small">Loads the year-end balances exactly as they are in the closing form, using the settings file above. Stock Cash is left out (it will be fixed later). No entries are changed.</p>
-        <label>Closing form<input type="file" id="cf" accept=".xlsx"></label>
+        <label>Settings file (ledger-import-map.json)<input type="file" id="cmf" accept=".json,application/json"></label>
+        <label>Closing form (Closing 2025.xlsx)<input type="file" id="cf" accept=".xlsx"></label>
         <div class="row-btns"><button class="btn sec" id="cgo">Read closing form</button></div>
         <div id="cres"></div>
       </div>`;
     $("#cgo").onclick = async () => {
-      const cf = $("#cf").files[0], mf = $("#mf").files[0];
-      if (!cf || !mf) return toast("Choose the settings file above and the closing form");
+      const cf = $("#cf").files[0], mf = $("#cmf").files[0];
+      if (!cf || !mf) { $("#cres").innerHTML = `<div class="note">Choose both files first: the settings file and the closing form.</div>`; return; }
+      $("#cres").innerHTML = `<p class="small muted">Reading…</p>`;
       try {
         const map = JSON.parse(await mf.text());
         if (map.format !== "ledger-excel-map") throw new Error("That isn't a Ledger import settings file.");
