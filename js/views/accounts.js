@@ -5,6 +5,7 @@ import { openSheet, closeSheet, confirmSheet } from "../ui.js";
 import { txnListHTML, wireTxnList, openTxnForm } from "./txns.js";
 import { positions, trades, cashAccountOf } from "../data.js";
 import { tradeListHTML, wireTradeList, openTradeForm } from "./stocks.js";
+import { openLendForm, openRepayForm } from "./loans.js";
 
 const owedLike = t => t === "card";
 // Accounts a broker's trades can be paid from: bank, cash or deposit accounts in the same currency.
@@ -80,7 +81,12 @@ export const accountView = {
         const trl = $("#trl"); trl.innerHTML = tradeListHTML(tr); wireTradeList(trl);
       }
     }
-    $("#addHere").onclick = () => openTxnForm(null, { accountId: a.id });
+    if (a.type === "loan") {
+      $("#addHere").insertAdjacentHTML("beforebegin", `<button class="btn" id="lendMore">Lend more</button><button class="btn" id="repayHere" ${b > 0.004 ? "" : "disabled"}>Repayment</button>`);
+      $("#addHere").remove();
+      $("#lendMore").onclick = () => openLendForm(a.id); $("#repayHere").onclick = () => openRepayForm(a.id);
+      document.querySelector(".back").outerHTML = `<a class="back" href="#/loans">‹ Loans</a>`;
+    } else $("#addHere").onclick = () => openTxnForm(null, { accountId: a.id });
     $("#editAcc").onclick = () => openAccountForm(a);
   }
 };

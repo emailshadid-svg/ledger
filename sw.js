@@ -1,10 +1,10 @@
 // Offline support: keeps the app's own files on the device. Never touches your data or Microsoft requests.
-const VERSION = "ledger-0.5.0";
+const VERSION = "ledger-0.6.0";
 const FILES = [
   "./", "index.html", "manifest.webmanifest", "css/app.css",
   "js/main.js", "js/actions.js", "js/util.js", "js/crypto.js", "js/idb.js", "js/auth.js", "js/remote.js",
   "js/data.js", "js/session.js", "js/ui.js",
-  "js/views/home.js", "js/views/txns.js", "js/views/accounts.js", "js/views/settings.js", "js/views/stocks.js", "js/views/budgets.js",
+  "js/views/home.js", "js/views/txns.js", "js/views/accounts.js", "js/views/settings.js", "js/views/stocks.js", "js/views/budgets.js", "js/views/loans.js",
   "icons/icon.svg", "icons/icon-192.png", "icons/icon-512.png"
 ];
 

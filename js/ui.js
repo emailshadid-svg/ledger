@@ -1,6 +1,7 @@
 // App shell: navigation (bottom bar on phones, side menu on laptops), screens, pop-up sheets.
 import { $, $$, esc } from "./util.js";
 import { sync } from "./session.js";
+import { rec } from "./data.js";
 
 const NAV = [
   ["home", "Home", "M3 11l9-8 9 8v10h-6v-6H9v6H3z"],
@@ -53,7 +54,7 @@ export function render() {
   const view = $("#view"); if (!view) return;
   const [name = "home", ...params] = location.hash.replace(/^#\/?/, "").split("/");
   const v = views[name] || views.home;
-  const base = { account: "accounts", stock: "stocks" }[name] || name;
+  const base = (name === "account" && rec(params[0])?.type === "loan") ? "loans" : ({ account: "accounts", stock: "stocks" }[name] || name);
   const navKey = MORE.some(m => m[0] === base) ? (matchMedia("(min-width: 900px)").matches ? base : "more") : base;
   $$("[data-nav]").forEach(a => a.classList.toggle("on", a.dataset.nav === navKey || a.dataset.nav === name));
   $("#title").textContent = v.title || "Ledger";
