@@ -279,7 +279,7 @@ function buildPlan(map, wb, oldRows = null) {
   }
 
   const checkYears = []; for (let y = +start.slice(0, 4); y < curYear; y++) if (checks.some(c => c.keys.some(k => ye[k].vals[y] != null))) checkYears.push(y);
-  return { doneImp: done, created, createdCats, items, review, n, unknownAcc, unknownRows, unknownCat, unknownType, ye, checks, checkYears, zh, zKept, snaps, yeIgnored, zakahCat, start };
+  return { doneImp: done, created, createdCats, items, review, n, unknownAcc, unknownRows, unknownCat, unknownType, ye, checks, checkYears, zh, zKept, snaps, yeIgnored, zakahCat, start, xlTot };
 }
 
 // The entries a Zakah review row turns into, with the user's current choice.
@@ -373,9 +373,36 @@ function review(view, me) {
       return `<td class="warnc" title="${esc(tip)} · adjusted by ${esc(fmtNum(-d, 2))}">${d > 0 ? "+" : "−"}${esc(fmtNum(Math.abs(d), 0))} adj.</td>`;
     }).join("")}</tr>`).join("");
     const nAdj = closing.filter(t => !t.dup).length;
+    // Year totals in AED, before the adjustments above: Excel's Total AED against Ledger's balances at that year-end,
+    // each currency converted at Excel's rate for that year. Canadian and Qatari accounts are left out, as Excel's total leaves them out.
+    const totRows = p.checkYears.map(y => {
+      const exNat = {}, ledNat = {};
+      for (const c of p.checks) {
+        const ex = c.keys.reduce((s, k) => p.ye[k].vals[y] != null ? (s ?? 0) + p.ye[k].vals[y] : s, null);
+        if (ex == null) continue;
+        const cur = c.acc.currency;
+        exNat[cur] = (exNat[cur] || 0) + ex;
+        ledNat[cur] = (ledNat[cur] || 0) + (at[y][c.acc.id] || 0);
+      }
+      let led = 0, covered = false;
+      for (const cur in ledNat) {
+        const t = p.xlTot[cur]?.[y];
+        if (t == null || !exNat[cur]) continue;
+        covered = true; led += ledNat[cur] * t / exNat[cur];
+      }
+      const xt = p.xlTot.TOTAL?.[y];
+      return { y, xt, led: covered ? round2(led) : null };
+    });
+    const sumRows = totRows.filter(r => r.xt != null).map(r => {
+      if (r.led == null) return `<tr><td>${r.y}</td><td>${esc(fmtNum(r.xt, 0))}</td><td class="muted">–</td><td class="muted">–</td></tr>`;
+      const d = round2(r.led - r.xt), cls = Math.abs(d) < 1 ? "in" : "out";
+      return `<tr><td>${r.y}</td><td>${esc(fmtNum(r.xt, 0))}</td><td>${esc(fmtNum(r.led, 0))}</td><td class="${cls}">${d > 0 ? "+" : d < 0 ? "−" : ""}${esc(fmtNum(Math.abs(d), 0))}</td></tr>`;
+    }).join("");
     $("#chk").innerHTML = p.checkYears.length ? `<p class="small">${ok} of ${total} year-end balances match Excel. A number is that year's own gap between Ledger and Excel (in the account's currency, after any earlier adjustments); tap or hover it for both values.</p>
       ${closing.length ? `<p class="small"><b class="warnc">adj.</b> = a balance adjustment on 31 December makes that year-end match Excel exactly (${nAdj} to add). Broker accounts aren't adjusted; their shares come in with the stocks import.</p>` : ""}
-      <div class="hscroll"><table class="chk"><tr><th>Account</th>${p.checkYears.map(y => `<th>${y}</th>`).join("")}</tr>${rows}</table></div>` : `<p class="small muted">No year-end balances to compare.</p>`;
+      <div class="hscroll"><table class="chk"><tr><th>Account</th>${p.checkYears.map(y => `<th>${y}</th>`).join("")}</tr>${rows}</table></div>
+      ${sumRows ? `<p class="small">Year totals in AED, before the adjustments above (Excel's Total AED against Ledger's balances, Excel's rate for each year). Years before 2020 have no entries in Ledger, so they can't be checked here.</p>
+      <div class="hscroll"><table class="chk"><tr><th>Year-end</th><th>Excel total</th><th>Ledger total</th><th>Difference</th></tr>${sumRows}</table></div>` : ""}` : `<p class="small muted">No year-end balances to compare.</p>`;
   };
   drawCheck();
   view.querySelectorAll("[data-z]").forEach(s => s.onchange = () => { p.review[+s.dataset.z].choice = s.value; drawCheck(); });
