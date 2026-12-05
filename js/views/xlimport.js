@@ -68,14 +68,14 @@ export const xlimportView = {
         const map2 = { ...map, accounts: Object.fromEntries(Object.entries(map.accounts || {}).filter(([k]) => key(k) !== "stock cash")) };
         const wb = { [sh.transactions]: [], [sh.yearEnds]: rows, [sh.zakahHistory]: [] };
         const plan = buildPlan(map2, wb, null);
-        // Only AED, US dollar and Jordan dinar accounts count, as in Excel's Total AED. AED is taken as it is.
+        // Every account is kept with its exact closing value. AED is taken as it is; USD and JOD use Excel's rate for that year;
+        // CAD and QAR use the rates in Settings (Excel's totals never converted them).
         const snaps = plan.snaps.map(s => {
-          const items = s.items.filter(i => ["AED", "USD", "JOD"].includes(i.currency))
-            .map(i => i.currency === "AED" ? { ...i, aed: round2(i.value) } : i);
+          const items = s.items.map(i => i.currency === "AED" ? { ...i, aed: round2(i.value) } : i);
           return { ...s, items, total: round2(items.reduce((t, i) => t + i.aed, 0)), source: "closing", takenOn: today() };
         }).filter(s => s.items.length);
         if (!snaps.length) throw new Error("No year-end balances were found in the closing form.");
-        $("#cres").innerHTML = `<p class="small">${snaps.length} year-ends ready (${snaps[0].month.slice(0, 4)} to ${snaps[snaps.length - 1].month.slice(0, 4)}). Stock Cash is left out. Accounts in Canadian dollars and Qatari riyals are left out too, because Excel's total doesn't include them.</p>
+        $("#cres").innerHTML = `<p class="small">${snaps.length} year-ends ready (${snaps[0].month.slice(0, 4)} to ${snaps[snaps.length - 1].month.slice(0, 4)}). Stock Cash is left out. Canadian and Qatari accounts are included, converted at the rates in Settings.</p>
           <div class="row-btns"><button class="btn" id="csave">Save closing balances</button></div>`;
         $("#csave").onclick = () => { putMany(snaps); toast(`Saved ${snaps.length} year-ends. See Net worth › Year-end.`); };
       } catch (e) { $("#cres").innerHTML = `<div class="note">${esc(e.message || String(e))}</div>`; }
